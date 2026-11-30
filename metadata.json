@@ -1,0 +1,8 @@
+{
+  "name": "Remix Remix Remix حسابات قطع غيار النقل الثقيل والشكك",
+  "description": "نظام إدارة حسابات الشكك والديون وفواتير قطع غيار النقل الثقيل لمؤسسه - تطوير أحمد أبو حمادة",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

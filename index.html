@@ -1,0 +1,1786 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>T-Heavy-Parts | نظام إدارة الشكك والمبيعات والمخازن (Pro)</title>
+  <meta name="description" content="منظومة احترافية متكاملة لإدارة حسابات الشكك والمبيعات والمخازن المتعددة وفواتير الشراء والأرباح بدون إنترنت - T-Heavy-Parts">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
+  <link rel="apple-touch-icon" href="/assets/icon.svg">
+
+  <!-- الخطوط العربية والتنسيقات -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/responsive.css">
+  <script>
+    try {
+      if (localStorage.getItem('truckparts_theme') === 'dark') {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    } catch (e) {}
+  </script>
+</head>
+<body>
+
+  <!-- ====================================================================
+       شاشة القفل برقم سري (PIN Lock Overlay) لصلاحيات المدير والكاشير
+       ==================================================================== -->
+  <div class="pin-lock-overlay" id="pinLockOverlay" role="dialog" aria-modal="true" aria-labelledby="pinLockTitle">
+    <div class="pin-lock-card">
+      <div class="pin-theme-corner">
+        <button type="button" id="pinThemeToggleBtn" class="btn btn-secondary btn-sm theme-toggle-btn" onclick="UI.toggleTheme()" title="التبديل إلى الوضع الليلي">
+          🌙 ليلي
+        </button>
+      </div>
+      <div style="width: 56px; height: 56px; margin: 0 auto 12px; border-radius: 14px; background: linear-gradient(135deg, #2563eb, #1d4ed8); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 28px;">
+        🔐
+      </div>
+      <h2 id="pinLockTitle" class="store-brand-name" style="font-size: 1.35rem; font-weight: 900; color: var(--text-primary);">T-Heavy-Parts</h2>
+      <p style="font-size: 0.86rem; color: var(--text-muted); margin-top: 2px;">أدخل الرقم السري (PIN) للدخول حسب الصلاحية</p>
+
+      <div class="pin-role-tabs">
+        <button type="button" class="pin-role-tab active" data-role="manager" onclick="Auth.selectRoleTab('manager')">
+          👔 حساب المدير
+        </button>
+        <button type="button" class="pin-role-tab" data-role="cashier" onclick="Auth.selectRoleTab('cashier')">
+          🧾 حساب الكاشير
+        </button>
+      </div>
+
+      <p id="pinRoleHintText" style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 12px;">
+        صلاحيات المدير: إدارة المخازن، الموردين، التكلفة والأرباح، والإعدادات
+      </p>
+
+      <form id="pinLockForm" onsubmit="event.preventDefault(); Auth.verifyAndUnlock();">
+        <div style="position: relative;">
+          <input
+            type="password"
+            inputmode="numeric"
+            id="pinLockInput"
+            class="pin-input-display"
+            placeholder="••••"
+            maxlength="8"
+            autocomplete="off"
+          >
+          <button
+            type="button"
+            id="togglePinVisBtn"
+            onclick="Auth.togglePinVisibility()"
+            style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); background: var(--border-light); color: var(--text-secondary); border: none; border-radius: 6px; padding: 4px 8px; font-size: 0.78rem; font-weight: 700; cursor: pointer; font-family: var(--font-main);"
+          >
+            👁️ إظهار
+          </button>
+        </div>
+        <div class="pin-error-msg" id="pinLockError"></div>
+
+        <div class="pin-keypad">
+          <button type="button" class="pin-key" onclick="Auth.pressDigit('1')">1</button>
+          <button type="button" class="pin-key" onclick="Auth.pressDigit('2')">2</button>
+          <button type="button" class="pin-key" onclick="Auth.pressDigit('3')">3</button>
+          <button type="button" class="pin-key" onclick="Auth.pressDigit('4')">4</button>
+          <button type="button" class="pin-key" onclick="Auth.pressDigit('5')">5</button>
+          <button type="button" class="pin-key" onclick="Auth.pressDigit('6')">6</button>
+          <button type="button" class="pin-key" onclick="Auth.pressDigit('7')">7</button>
+          <button type="button" class="pin-key" onclick="Auth.pressDigit('8')">8</button>
+          <button type="button" class="pin-key" onclick="Auth.pressDigit('9')">9</button>
+          <button type="button" class="pin-key" onclick="Auth.clearAllDigits()" style="font-size: 0.9rem; color: var(--danger);">مسح</button>
+          <button type="button" class="pin-key" onclick="Auth.pressDigit('0')">0</button>
+          <button type="button" class="pin-key" onclick="Auth.clearDigit()">⌫</button>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-lg" style="width: 100%; margin-top: 16px;">
+          🔓 فتح النظام
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- حاوية التطبيق الأساسية -->
+  <div class="app-container">
+
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+    <!-- القائمة الجانبية (Sidebar) -->
+    <aside class="app-sidebar" id="appSidebar">
+      <div class="sidebar-header">
+        <div class="sidebar-logo-icon">🚛</div>
+        <div class="sidebar-title-group">
+          <h1 class="store-brand-name">T-Heavy-Parts</h1>
+          <p>الشكك والمبيعات والمخازن Pro</p>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <a class="nav-item active" data-view="dashboard" id="navDashboard">
+          <span class="nav-icon">📊</span>
+          <span>الرئيسية</span>
+        </a>
+        <a class="nav-item" data-view="sales" id="navSales">
+          <span class="nav-icon">🛒</span>
+          <span>شاشة البيع والشكك</span>
+        </a>
+        <a class="nav-item" data-view="customers" id="navCustomers">
+          <span class="nav-icon">👥</span>
+          <span>العملاء وحسابات الشكك</span>
+        </a>
+        <a class="nav-item manager-only" data-view="warehouses" id="navWarehouses">
+          <span class="nav-icon">🏭</span>
+          <span>المخازن والمخزون</span>
+        </a>
+        <a class="nav-item manager-only" data-view="suppliers" id="navSuppliers">
+          <span class="nav-icon">📦</span>
+          <span>الموردين وفواتير الشراء</span>
+        </a>
+        <a class="nav-item manager-only" data-view="reports" id="navReports">
+          <span class="nav-icon">📈</span>
+          <span>حاسبة الأرباح والتقارير</span>
+        </a>
+        <a class="nav-item manager-only" data-view="backup" id="navBackup">
+          <span class="nav-icon">💾</span>
+          <span>النسخ الاحتياطي والأمان</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-role-card">
+          <div>
+            <div class="sidebar-role-name" id="activeUserRoleLabel">المدير العام</div>
+            <div class="sidebar-role-sub" id="activeUserRoleSub">كامل الصلاحيات والتكلفة</div>
+          </div>
+          <button type="button" class="sidebar-lock-btn" onclick="Auth.lockScreen()" title="قفل الشاشة أو تبديل المستخدم">
+            🔒 تبديل
+          </button>
+        </div>
+
+        <div class="system-badge">
+          <span class="status-dot" id="connectivityStatusDot"></span>
+          <span id="connectivityStatusText">متصل · الحفظ المحلي IndexedDB نشط</span>
+        </div>
+        <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); font-size: 0.78rem; color: #cbd5e1;">
+          <span>المطور: <strong style="color: #60a5fa;">أحمد أبو حمادة</strong></span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- المساحة الرئيسية للتطبيق -->
+    <main class="app-main">
+
+      <!-- الشريط العلوي (Topbar) -->
+      <header class="app-topbar">
+        <div class="topbar-right">
+          <button type="button" class="menu-toggle-btn" id="menuToggleBtn" title="القائمة" aria-label="فتح القائمة">☰</button>
+          <a class="mobile-header-brand" href="#dashboard" onclick="event.preventDefault(); App.navigateTo('dashboard');" title="الرئيسية">
+            <span class="mobile-brand-icon" aria-hidden="true">🚛</span>
+            <span class="mobile-brand-title store-brand-name">T-Heavy-Parts</span>
+          </a>
+          <div class="page-breadcrumb" id="pageBreadcrumb">
+            <span>لوحة التحكم الرئيسية</span>
+          </div>
+        </div>
+
+        <div class="topbar-left">
+          <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-muted);" id="topbarRoleBadge">مدير</span>
+          <button type="button" id="themeToggleBtn" class="btn btn-secondary btn-sm theme-toggle-btn" onclick="UI.toggleTheme()" title="التبديل إلى الوضع الليلي">
+            🌙 ليلي
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm topbar-action-btn" onclick="App.navigateTo('sales')">
+            🛒 بيع سريع
+          </button>
+          <button type="button" class="btn btn-primary btn-sm topbar-action-btn" onclick="Customers.openAddCustomerModal()">
+            ➕ عميل جديد
+          </button>
+          <button type="button" id="topbarLockBtn" class="btn btn-secondary btn-sm" onclick="Auth.lockScreen()" title="قفل النظام برقم سري">
+            🔒 <span class="topbar-lock-text">قفل</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- الحاوية الديناميكية للشاشات -->
+      <div class="view-container">
+
+        <!-- ================================================================
+             1. شاشة لوحة التحكم (Dashboard View)
+             ================================================================ -->
+        <section class="view-section active" id="view-dashboard">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">📊 لوحة التحكم والإحصائيات</h2>
+              <p class="section-subtitle">ملخص حسابات الشكك والمبيعات والمخازن لقطع غيار النقل الثقيل</p>
+            </div>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+              <button class="btn btn-secondary" onclick="App.navigateTo('sales')">🛒 تسجيل بيع / شكك</button>
+              <button class="btn btn-primary" onclick="Customers.openAddCustomerModal()">➕ إضافة عميل جديد</button>
+            </div>
+          </div>
+
+          <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 24px;">
+            <div class="stat-card stat-emerald" id="cardGrandTotalDebt">
+              <div class="stat-card-header">
+                <span class="stat-card-title">إجمالي الشكك المستحقة</span>
+                <span class="stat-card-icon">💰</span>
+              </div>
+              <div class="stat-card-value tabular-num" id="statGrandTotalDebt" style="color: var(--danger); font-size: 1.85rem;">0 ج.م</div>
+              <div class="stat-card-footer">
+                <span>مجموع كل حسابات الشكك على العملاء</span>
+              </div>
+            </div>
+
+            <div class="stat-card stat-primary" id="cardTotalCustomers">
+              <div class="stat-card-header">
+                <span class="stat-card-title">إجمالي عدد العملاء</span>
+                <span class="stat-card-icon">👥</span>
+              </div>
+              <div class="stat-card-value tabular-num" id="statTotalCustomers" style="font-size: 1.85rem;">0 عميل</div>
+              <div class="stat-card-footer">
+                <span id="statActiveDebtorsCount">منهم 0 عميل عليهم مديونية نشطة</span>
+              </div>
+            </div>
+
+            <div class="stat-card stat-amber">
+              <div class="stat-card-header">
+                <span class="stat-card-title">مبيعات اليوم (كاش + شكك)</span>
+                <span class="stat-card-icon">🛒</span>
+              </div>
+              <div class="stat-card-value tabular-num" id="statTodaySales" style="font-size: 1.85rem;">0 ج.م</div>
+              <div class="stat-card-footer">
+                <span id="statTodaySalesBreakdown">كاش: 0 ج.م · شكك: 0 ج.م</span>
+              </div>
+            </div>
+
+            <div class="stat-card stat-slate manager-only">
+              <div class="stat-card-header">
+                <span class="stat-card-title">المخازن والموردين</span>
+                <span class="stat-card-icon">🏭</span>
+              </div>
+              <div class="stat-card-value tabular-num" id="statInventoryOverview" style="font-size: 1.5rem;">0 صنف</div>
+              <div class="stat-card-footer" style="flex-direction: column; align-items: flex-start; gap: 2px;">
+                <span id="statInventorySub">0 مخازن</span>
+                <span>متبقي للموردين: <strong id="statSupplierDebt" style="color: var(--danger);">0 ج.م</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <div id="dashboardProductAlertsSection" style="margin-bottom: 24px;"></div>
+
+          <div class="dashboard-search-section">
+            <div style="margin-bottom: 12px;">
+              <h3 style="font-size: 1.1rem; font-weight: 800; color: var(--text-primary);">🔍 البحث السريع عن العملاء</h3>
+              <p style="font-size: 0.85rem; color: var(--text-muted);">اكتب اسم العميل أو اسم العربية للوصول المباشر لكشف الحساب</p>
+            </div>
+            <div class="search-input-wrapper">
+              <span class="search-input-icon">🔎</span>
+              <input type="text" id="dashboardSearchInput" class="main-search-input" placeholder="ابحث عن اسم العميل أو نوع الشاحنة..." autocomplete="off">
+            </div>
+            <div id="dashboardSearchResults" class="search-results-container" style="display: none;"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title"><span>📌</span><span>أعلى حسابات العملاء مديونية</span></div>
+              <button class="btn btn-secondary btn-sm" onclick="App.navigateTo('customers')">عرض كل العملاء (🡸)</button>
+            </div>
+            <div class="card-body" id="dashboardTopDebtors" style="padding: 0;"></div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             2. شاشة البيع والشكك السريعة (Sales & Shekek POS View - بدون باركود)
+             ================================================================ -->
+        <section class="view-section" id="view-sales">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">🛒 شاشة البيع والشكك (بدون باركود)</h2>
+              <p class="section-subtitle">تسجيل مبيعات نقدية فورية أو إضافة أصناف لحساب شكك عميل مع الخصم التلقائي من المخزن</p>
+            </div>
+            <div style="display: flex; gap: 6px; background: #e2e8f0; padding: 4px; border-radius: var(--radius-md);">
+              <button type="button" class="sale-mode-btn active" data-mode="cash" onclick="Sales.setSaleMode('cash')">💵 بيع نقدي (كاش)</button>
+              <button type="button" class="sale-mode-btn" data-mode="shekek" onclick="Sales.setSaleMode('shekek')">📒 تسجيل على حساب شكك</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title"><span>🧾</span><span>فاتورة بيع جديدة</span></div>
+            </div>
+            <div class="card-body">
+              <form id="quickSaleForm">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 18px;">
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="saleWarehouseId">الصرف من مخزن:</label>
+                    <select id="saleWarehouseId" class="form-control" onchange="Sales.renderDraftRows()"></select>
+                  </div>
+
+                  <div class="form-group" style="margin-bottom: 0;" id="saleCashCustomerGroup">
+                    <label class="form-label" for="saleCashCustomerName">اسم المشتري (اختياري):</label>
+                    <input type="text" id="saleCashCustomerName" class="form-control" placeholder="عميل نقدي">
+                  </div>
+
+                  <div class="form-group" style="margin-bottom: 0; display: none;" id="saleShekekCustomerGroup">
+                    <label class="form-label" for="saleCustomerId"><span class="required">*</span> العميل صاحب حساب الشكك:</label>
+                    <select id="saleCustomerId" class="form-control"></select>
+                  </div>
+
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="saleDate">تاريخ الفاتورة:</label>
+                    <input type="date" id="saleDate" class="form-control" required>
+                  </div>
+                </div>
+
+                <div class="order-products-builder">
+                  <div class="products-builder-header">
+                    <strong style="font-size: 0.95rem;">🔧 الأصناف المباعة</strong>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="Sales.addItemRow()">➕ إضافة سطر صنف</button>
+                  </div>
+                  <div id="saleDraftItemsContainer"></div>
+                  <div class="order-live-total-box">
+                    <span class="total-label">إجمالي الفاتورة</span>
+                    <span class="total-value tabular-num" id="saleLiveTotal">0 ج.م</span>
+                  </div>
+                </div>
+
+                <div style="display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;">
+                  <div class="form-group" style="flex: 1; min-width: 240px; margin-bottom: 0;">
+                    <label class="form-label" for="saleNotes">ملاحظات (اختياري):</label>
+                    <input type="text" id="saleNotes" class="form-control" placeholder="ملاحظات الفاتورة...">
+                  </div>
+                  <button type="submit" id="saleSubmitBtn" class="btn btn-success btn-lg">✓ تسجيل فاتورة البيع النقدي</button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title"><span>📜</span><span>سجل فواتير البيع النقدي (الكاش)</span></div>
+            </div>
+            <div class="card-body" style="padding: 0;">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 45px;">#</th>
+                      <th>رقم الفاتورة</th>
+                      <th>العميل</th>
+                      <th>المخزن والأصناف</th>
+                      <th>التاريخ</th>
+                      <th>الإجمالي</th>
+                      <th style="width: 170px;">الإجراء</th>
+                    </tr>
+                  </thead>
+                  <tbody id="cashSalesHistoryBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             3. شاشة العملاء (Customers View)
+             ================================================================ -->
+        <section class="view-section" id="view-customers">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">👥 سجل العملاء وحسابات الشكك</h2>
+              <p class="section-subtitle">إدارة ومتابعة جميع عملاء الشكك وسجلات مديونياتهم</p>
+            </div>
+            <button class="btn btn-primary" onclick="Customers.openAddCustomerModal()">➕ إضافة عميل جديد</button>
+          </div>
+
+          <div class="customers-controls">
+            <div style="flex: 1; min-width: 260px; max-width: 440px;">
+              <input type="text" id="customersSearchInput" class="form-control" placeholder="بحث باسم العميل أو نوع الشاحنة أو رقم الهاتف...">
+            </div>
+
+            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+              <div style="display: flex; gap: 6px; background: #f1f5f9; padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+                <button type="button" class="filter-chip active" data-filter="all" onclick="Customers.setDebtFilter('all')">الكل</button>
+                <button type="button" class="filter-chip" data-filter="debt" onclick="Customers.setDebtFilter('debt')">عليهم مديونية</button>
+                <button type="button" class="filter-chip" data-filter="cleared" onclick="Customers.setDebtFilter('cleared')">حسابات خالصة</button>
+              </div>
+
+              <select id="customersSortSelect" class="form-control" style="width: auto; padding: 8px 12px; font-weight: 700;" onchange="Customers.setSortOrder(this.value)">
+                <option value="debt-desc">🔻 الأعلى مديونية</option>
+                <option value="debt-asc">🔺 الأقل مديونية</option>
+                <option value="name-asc">🔤 أبجدياً (أ - ي)</option>
+                <option value="newest">🕒 الأحدث إضافة</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="customersCounterBar" style="font-size: 0.88rem; font-weight: 700; color: var(--text-muted); margin-bottom: 14px;">عرض جميع العملاء</div>
+          <div class="customers-grid" id="customersGrid"></div>
+        </section>
+
+        <!-- ================================================================
+             4. شاشة تفاصيل العميل والمنتجات (Customer Details View)
+             ================================================================ -->
+        <section class="view-section" id="view-customer-details">
+          <div class="customer-profile-banner">
+            <div class="customer-profile-content">
+              <div class="customer-meta-group">
+                <div class="customer-profile-name"><span id="customerDetailName">اسم العميل</span></div>
+                <div class="customer-profile-details">
+                  <span id="customerDetailVehicle">🚛 شاحنة نقل</span>
+                  <span id="customerDetailPhone">📞 -</span>
+                </div>
+              </div>
+
+              <div class="customer-total-debt-card">
+                <div class="customer-total-debt-label">صافي الشكك المستحقة المتبقية</div>
+                <div class="customer-total-debt-val tabular-num" id="customerDetailTotalDebt">0 ج.م</div>
+              </div>
+            </div>
+
+            <div class="customer-profile-actions">
+              <button class="btn btn-success" onclick="CustomerProducts.openAddProductModal()">➕ إضافة صنف / منتج</button>
+              <button class="btn btn-primary" style="background: #059669; border-color: #059669;" onclick="CustomerProducts.openAddPaymentModal()">💵 تسجيل دفعة / سداد</button>
+              <button class="btn btn-secondary" id="printStatementBtn">🖨️ كشف الحساب / PDF</button>
+              <button class="btn btn-secondary" onclick="CustomerProducts.exportStatementToExcel()">📊 تصدير Excel</button>
+              <button class="btn btn-secondary" onclick="CustomerProducts.copyStatementForWhatsApp()">💬 مشاركة واتساب</button>
+              <button class="btn btn-secondary" onclick="App.navigateTo('customers')">🡸 العودة للعملاء</button>
+            </div>
+          </div>
+
+          <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 20px;">
+            <div class="stat-card" style="padding: 16px;">
+              <div class="stat-card-header" style="margin-bottom: 6px;">
+                <span class="stat-card-title">إجمالي المسحوبات (المشتريات)</span>
+                <span class="stat-card-icon" style="background: #fee2e2; color: var(--danger); font-size: 1.1rem;">🔧</span>
+              </div>
+              <div class="stat-card-value tabular-num" id="customerDetailTotalPurchases" style="color: var(--danger); font-size: 1.6rem;">0 ج.م</div>
+              <div class="stat-card-footer"><span id="customerDetailPurchasesCount">0 صنف مسجل</span></div>
+            </div>
+
+            <div class="stat-card" style="padding: 16px; background: #f0fdf4;">
+              <div class="stat-card-header" style="margin-bottom: 6px;">
+                <span class="stat-card-title" style="color: #166534;">إجمالي المبالغ المسددة</span>
+                <span class="stat-card-icon" style="background: #dcfce7; color: #166534; font-size: 1.1rem;">💵</span>
+              </div>
+              <div class="stat-card-value tabular-num" id="customerDetailTotalPaid" style="color: #059669; font-size: 1.6rem;">- 0 ج.م</div>
+              <div class="stat-card-footer" style="color: #166534;"><span id="customerDetailPaymentsCount">0 دفعة مسددة</span></div>
+            </div>
+
+            <div class="stat-card" style="padding: 16px;">
+              <div class="stat-card-header" style="margin-bottom: 6px;">
+                <span class="stat-card-title">صافي الشكك المتبقية</span>
+                <span class="stat-card-icon" style="background: #e0f2fe; color: var(--primary); font-size: 1.1rem;">⚖️</span>
+              </div>
+              <div class="stat-card-value tabular-num" id="customerDetailNetDebt" style="color: var(--danger); font-size: 1.6rem;">0 ج.م</div>
+              <div class="stat-card-footer"><span>المبلغ الفعلي المتبقي بعد خصم المسدد</span></div>
+            </div>
+          </div>
+
+          <div class="card" style="border: 1px solid #a7f3d0; background: #f8fafc; margin-bottom: 20px;">
+            <div class="card-header" style="background: #ecfdf5; border-bottom: 1px solid #d1fae5; padding: 12px 18px;">
+              <div class="card-title" style="color: #065f46; font-size: 1.05rem;">
+                <span>💵</span>
+                <span>تسديد نقود وخصم دفعة من الحساب مباشرة</span>
+              </div>
+            </div>
+            <div class="card-body" style="padding: 18px;">
+              <form id="directCustomerPaymentForm" onsubmit="event.preventDefault(); CustomerProducts.handleDirectPaymentSubmit();">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; align-items: flex-end;">
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="directPayAmount" style="color: #065f46;"><span class="required">*</span> المبلغ المسدد نقدًا (ج.م):</label>
+                    <input type="number" id="directPayAmount" class="form-control" placeholder="مثال: 3000" min="0.1" step="any" required style="font-size: 1.15rem; font-weight: 800; color: #059669; border-color: #10b981;">
+                  </div>
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="directPayNotes">البيان / طريقة الدفع:</label>
+                    <input type="text" id="directPayNotes" class="form-control" list="paymentMethodsList" value="سداد دفعة نقدية من الحساب">
+                  </div>
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="directPayDate"><span class="required">*</span> تاريخ السداد:</label>
+                    <input type="date" id="directPayDate" class="form-control" required>
+                  </div>
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <button type="submit" id="directPaySubmitBtn" class="btn btn-success btn-lg" style="width: 100%;">💵 خصم وتسجيل السداد</button>
+                  </div>
+                </div>
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px dashed #cbd5e1;">
+                  <span style="font-size: 0.85rem; font-weight: 700; color: #475569;">تسديد سريع:</span>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="CustomerProducts.setDirectPaymentAmount(500)">+ 500 ج.م</button>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="CustomerProducts.setDirectPaymentAmount(1000)">+ 1,000 ج.م</button>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="CustomerProducts.setDirectPaymentAmount(2000)">+ 2,000 ج.م</button>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="CustomerProducts.setDirectPaymentAmount(5000)">+ 5,000 ج.م</button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title"><span>🔧</span><span>سجل قطع الغيار والمسحوبات والدفعات</span></div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                <input type="text" id="customerProductsSearchInput" class="form-control" style="font-size: 0.85rem; padding: 6px 12px; min-width: 210px;" placeholder="🔍 بحث داخل مسحوبات هذا العميل..." oninput="CustomerProducts.handleTableSearch(this.value)">
+                <button class="btn btn-success btn-sm" onclick="CustomerProducts.openAddProductModal()">➕ إضافة صنف</button>
+                <button class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669;" onclick="CustomerProducts.openAddPaymentModal()">💵 سداد دفعة</button>
+              </div>
+            </div>
+            <div class="card-body" style="padding: 0;">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 50px;">#</th>
+                      <th>اسم قطعة الغيار / المعاملة</th>
+                      <th>التاريخ</th>
+                      <th>القيمة</th>
+                      <th style="width: 120px;">الإجراء</th>
+                    </tr>
+                  </thead>
+                  <tbody id="customerProductsTableBody"></tbody>
+                  <tfoot id="customerProductsTableFoot"></tfoot>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             5. شاشة المخازن المتعددة والمخزون (Warehouses View - للمدير فقط)
+             ================================================================ -->
+        <section class="view-section manager-only" id="view-warehouses">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">🏭 المخازن المتعددة وتحويل البضاعة</h2>
+              <p class="section-subtitle">إدارة الفروع والمخازن ومتابعة الكميات والتكلفة والتحويل بينها (بدون باركود)</p>
+            </div>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+              <button class="btn btn-secondary" onclick="Warehouses.openAddWarehouseModal()">➕ إنشاء مخزن جديد</button>
+              <button class="btn btn-secondary" onclick="Warehouses.openTransferModal()">🔄 تحويل بضاعة بين المخازن</button>
+              <button class="btn btn-primary" onclick="Warehouses.openInventoryModal()">➕ إضافة صنف للمخزن</button>
+            </div>
+          </div>
+
+          <div class="stats-grid" id="warehousesCardsGrid" style="grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;"></div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title"><span>📦</span><span>جرد المخزون والأصناف (مقسمة حسب المجموعات)</span></div>
+              <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+                <input type="text" id="inventorySearchInput" class="form-control" style="width: 220px; padding: 7px 12px;" placeholder="🔍 بحث باسم المنتج أو الصنف...">
+                <select id="inventoryCategoryFilter" class="form-control" style="width: auto; padding: 7px 12px;" onchange="Warehouses.setCategoryFilter(this.value)"></select>
+                <select id="inventoryWarehouseFilter" class="form-control" style="width: auto; padding: 7px 12px;" onchange="Warehouses.setWarehouseFilter(this.value)"></select>
+                <button type="button" class="filter-chip" id="lowStockFilterBtn" onclick="Warehouses.toggleLowStockFilter()" style="border: 1px solid var(--border-medium);">⚠️ النواقص فقط</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="Warehouses.handlePrintLowStockBtn()" title="تنزيل كشف نواقص صنف محدد على جهازك">📥 تنزيل نواقص الصنف</button>
+              </div>
+            </div>
+            <div class="card-body" style="padding: 0;">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead id="inventoryTableHead"></thead>
+                  <tbody id="inventoryTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title"><span>🔄</span><span>سجل تحويلات البضاعة بين المخازن</span></div>
+            </div>
+            <div class="card-body" style="padding: 0;">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 45px;">#</th>
+                      <th>الصنف</th>
+                      <th>من مخزن</th>
+                      <th>إلى مخزن</th>
+                      <th>الكمية المحولة</th>
+                      <th>التاريخ والملاحظات</th>
+                    </tr>
+                  </thead>
+                  <tbody id="transfersHistoryBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             6. شاشة الموردين وفواتير الشراء (Suppliers & Purchases - للمدير فقط)
+             ================================================================ -->
+        <section class="view-section manager-only" id="view-suppliers">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">📦 الموردين وفواتير الشراء</h2>
+              <p class="section-subtitle">تسجيل فواتير المشتريات لزيادة كميات المخازن تلقائياً ومتابعة المدفوع والمتبقي للموردين</p>
+            </div>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+              <button class="btn btn-secondary" onclick="Suppliers.openSupplierModal()">➕ إضافة مورد جديد</button>
+              <button class="btn btn-primary" onclick="Suppliers.openPurchaseInvoiceModal()">🧾 تسجيل فاتورة شراء</button>
+            </div>
+          </div>
+
+          <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
+            <div class="stat-card stat-amber">
+              <div class="stat-card-header"><span class="stat-card-title">الصافي المتبقي للموردين</span><span class="stat-card-icon">⚖️</span></div>
+              <div class="stat-card-value tabular-num" id="supStatTotalRemaining" style="color: var(--danger);">0 ج.م</div>
+              <div class="stat-card-footer"><span>صافي الرصيد المستحق للموردين</span></div>
+            </div>
+            <div class="stat-card stat-primary">
+              <div class="stat-card-header"><span class="stat-card-title">عدد الموردين</span><span class="stat-card-icon">🏢</span></div>
+              <div class="stat-card-value tabular-num" id="supStatSuppliersCount">0 مورد</div>
+              <div class="stat-card-footer"><span>إجمالي الموردين المسجلين بالنظام</span></div>
+            </div>
+          </div>
+
+          <div class="customers-controls">
+            <input type="text" id="suppliersSearchInput" class="form-control" style="max-width: 420px;" placeholder="🔍 بحث باسم المورد أو الشركة أو الهاتف...">
+          </div>
+
+          <div id="supplierAlertsSection" style="margin-bottom: 20px;"></div>
+
+          <div class="customers-grid" id="suppliersGrid" style="margin-bottom: 24px;"></div>
+        </section>
+
+        <!-- ================================================================
+             6b. شاشة تفاصيل المورد المستقلة (Supplier Details View - للمدير فقط)
+             ================================================================ -->
+        <section class="view-section manager-only" id="view-supplier-details">
+          <div class="customer-profile-banner">
+            <div class="customer-profile-content">
+              <div class="customer-meta-group">
+                <div class="customer-profile-name"><span id="supplierDetailName">اسم المورد</span></div>
+                <div class="customer-profile-details">
+                  <span id="supplierDetailCompany">🏢 مورد قطع غيار</span>
+                  <span id="supplierDetailPhone">📞 -</span>
+                  <span id="supplierDetailNotes" style="display: none;"></span>
+                </div>
+              </div>
+
+              <div class="customer-total-debt-card">
+                <div class="customer-total-debt-label" id="supplierDetailNetBannerLabel">صافي المستحق للمورد</div>
+                <div class="customer-total-debt-val tabular-num" id="supplierDetailNetBanner">0 ج.م</div>
+              </div>
+            </div>
+
+            <div class="customer-profile-actions">
+              <button class="btn btn-primary" onclick="Suppliers.openPurchaseInvoiceModal(Suppliers.currentSupplierId)">🧾 فاتورة شراء جديدة</button>
+              <button class="btn btn-secondary" onclick="Suppliers.openSupplierSaleModal(Suppliers.currentSupplierId)">📤 بيع / مرتجع للمورد</button>
+              <button class="btn btn-success" onclick="Suppliers.openSupplierPaymentModal(Suppliers.currentSupplierId)">💵 سداد دفعة</button>
+              <button class="btn btn-secondary" onclick="Suppliers.openSupplierStatementModal('detailed')">📄 كشف حساب تفصيلي</button>
+              <button class="btn btn-secondary" onclick="Suppliers.openSupplierStatementModal('summary')">📋 كشف حساب مختصر</button>
+              <button class="btn btn-secondary" onclick="Suppliers.downloadSupplierStatementExcel('detailed')">📊 تصدير Excel</button>
+              <button class="btn btn-secondary" onclick="Suppliers.shareSupplierStatementWhatsApp()">💬 مشاركة واتساب</button>
+              <button class="btn btn-secondary" onclick="App.navigateTo('suppliers')">🡸 العودة للموردين</button>
+            </div>
+          </div>
+
+          <div class="stats-grid" style="grid-template-columns: minmax(240px, 420px); gap: 14px; margin-bottom: 20px;">
+            <div class="stat-card" style="padding: 16px;">
+              <div class="stat-card-header" style="margin-bottom: 6px;">
+                <span class="stat-card-title">صافي الحساب المتبقي</span>
+                <span class="stat-card-icon" style="background: #e0f2fe; color: var(--primary); font-size: 1.1rem;">⚖️</span>
+              </div>
+              <div class="stat-card-value tabular-num" id="supDetailNetRemaining" style="color: var(--danger); font-size: 1.65rem;">0 ج.م</div>
+              <div class="stat-card-footer"><span id="supDetailNetHint">الرصيد الفعلي المتبقي</span></div>
+            </div>
+          </div>
+
+          <div class="card" style="border: 1px solid #a7f3d0; background: #f8fafc; margin-bottom: 20px;">
+            <div class="card-header" style="background: #ecfdf5; border-bottom: 1px solid #d1fae5; padding: 12px 18px;">
+              <div class="card-title" style="color: #065f46; font-size: 1.05rem;">
+                <span>💵</span>
+                <span>سداد دفعة نقدية لهذا المورد مباشرة</span>
+              </div>
+            </div>
+            <div class="card-body" style="padding: 18px;">
+              <form id="directSupplierPaymentForm" onsubmit="event.preventDefault(); Suppliers.handleDirectSupplierPayment();">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; align-items: flex-end;">
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="directSupPayAmount" style="color: #065f46;"><span class="required">*</span> المبلغ المدفوع للمورد (ج.م):</label>
+                    <input type="number" id="directSupPayAmount" class="form-control tabular-num" placeholder="مثال: 5000" min="0.1" step="any" required style="font-size: 1.15rem; font-weight: 800; color: #059669; border-color: #10b981;">
+                  </div>
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="directSupPayNotes">البيان / طريقة السداد:</label>
+                    <input type="text" id="directSupPayNotes" class="form-control" list="paymentMethodsList" value="سداد دفعة نقدية للمورد">
+                  </div>
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="directSupPayDate"><span class="required">*</span> تاريخ السداد:</label>
+                    <input type="date" id="directSupPayDate" class="form-control" required>
+                  </div>
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <button type="submit" class="btn btn-success btn-lg" style="width: 100%;">💵 تسجيل السداد</button>
+                  </div>
+                </div>
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px dashed #cbd5e1;">
+                  <span style="font-size: 0.85rem; font-weight: 700; color: #475569;">سداد سريع:</span>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="Suppliers.setDirectSupplierPaymentAmount(1000)">+ 1,000 ج.م</button>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="Suppliers.setDirectSupplierPaymentAmount(2000)">+ 2,000 ج.م</button>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="Suppliers.setDirectSupplierPaymentAmount(5000)">+ 5,000 ج.م</button>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="Suppliers.setDirectSupplierPaymentAmount(10000)">+ 10,000 ج.م</button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px;" id="supDetailTabSwitcher">
+            <div style="display: flex; gap: 6px; background: #f1f5f9; padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+              <button type="button" class="filter-chip active" data-tab="ledger" onclick="Suppliers.setDetailTab('ledger')">🧾 سجل الشراء والبيع والمدفوعات للمورد</button>
+              <button type="button" class="filter-chip" data-tab="itemSales" onclick="Suppliers.setDetailTab('itemSales')">🛒 حركة بيع بضاعة هذا المورد للعملاء</button>
+            </div>
+          </div>
+
+          <div class="card" id="supTabLedgerPanel">
+            <div class="card-header">
+              <div class="card-title"><span>📜</span><span>دفتر معاملات المورد (شراء / بيع ومرتجع / مدفوعات)</span></div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                <div id="supLedgerFilterChips" style="display: flex; gap: 4px; background: #f1f5f9; padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+                  <button type="button" class="filter-chip active" data-filter="all" onclick="Suppliers.setLedgerFilter('all')">الكل</button>
+                  <button type="button" class="filter-chip" data-filter="invoice" onclick="Suppliers.setLedgerFilter('invoice')">شراء</button>
+                  <button type="button" class="filter-chip" data-filter="sale_to_supplier" onclick="Suppliers.setLedgerFilter('sale_to_supplier')">بيع للمورد</button>
+                  <button type="button" class="filter-chip" data-filter="payment" onclick="Suppliers.setLedgerFilter('payment')">مدفوعات</button>
+                </div>
+                <input type="text" id="supLedgerSearchInput" class="form-control" style="font-size: 0.85rem; padding: 6px 12px; min-width: 210px;" placeholder="🔍 بحث برقم الفاتورة أو الصنف..." oninput="Suppliers.handleLedgerSearch(this.value)">
+              </div>
+            </div>
+            <div class="card-body" style="padding: 0;">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 45px;">#</th>
+                      <th>النوع والرقم</th>
+                      <th>التفاصيل والأصناف والمخزن</th>
+                      <th>التاريخ</th>
+                      <th>القيمة</th>
+                      <th>المدفوع / المخصوم</th>
+                      <th style="width: 110px;">الإجراء</th>
+                    </tr>
+                  </thead>
+                  <tbody id="supDetailLedgerBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" id="supTabItemSalesPanel" style="display: none;">
+            <div class="card-header">
+              <div class="card-title"><span>🛒</span><span>حركة بيع بضاعة هذا المورد للعملاء (كاش وشكك)</span></div>
+              <input type="text" id="supItemSalesSearchInput" class="form-control" style="font-size: 0.85rem; padding: 6px 12px; max-width: 260px;" placeholder="🔍 بحث بالصنف أو اسم العميل..." oninput="Suppliers.handleItemSalesSearch(this.value)">
+            </div>
+            <div id="supItemSalesSummaryBar" style="display: flex; gap: 18px; flex-wrap: wrap; padding: 12px 20px; background: #f8fafc; border-bottom: 1px solid var(--border-light); font-size: 0.9rem;"></div>
+            <div class="card-body" style="padding: 0;">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 45px;">#</th>
+                      <th>نوع البيع</th>
+                      <th>اسم العميل</th>
+                      <th>الصنف</th>
+                      <th>الكمية</th>
+                      <th>التاريخ</th>
+                      <th>قيمة البيع والربح</th>
+                    </tr>
+                  </thead>
+                  <tbody id="supDetailItemSalesBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             7. شاشة حاسبة الأرباح والتقارير (Profit Calculator & Reports - للمدير فقط)
+             ================================================================ -->
+        <section class="view-section manager-only" id="view-reports">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">📈 حاسبة الأرباح الشاملة والتقارير</h2>
+              <p class="section-subtitle">صافي الربح، مقارنة أداء الشهر الحالي بالشهر السابق، والمصروفات والإيرادات اليومية</p>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button class="btn btn-secondary" onclick="Reports.openFinancialModal('expense')">➖ تسجيل مصروف يومي</button>
+              <button class="btn btn-secondary" onclick="Reports.openFinancialModal('revenue')">➕ تسجيل إيراد إضافي</button>
+              <button class="btn btn-primary" onclick="Reports.exportReportPDF()">🖨️ تصدير التقرير PDF</button>
+              <button class="btn btn-success" onclick="Reports.shareReportWhatsApp()">💬 مشاركة واتساب</button>
+            </div>
+          </div>
+
+          <!-- فلاتر الفترة الزمنية -->
+          <div class="card" style="margin-bottom: 20px;">
+            <div class="card-body" style="padding: 14px 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;">
+              <div style="display: flex; gap: 6px; background: #f1f5f9; padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+                <button type="button" class="report-period-btn active" data-period="current" onclick="Reports.setPeriodPreset('current')">الشهر الحالي</button>
+                <button type="button" class="report-period-btn" data-period="previous" onclick="Reports.setPeriodPreset('previous')">الشهر السابق</button>
+                <button type="button" class="report-period-btn" data-period="all" onclick="Reports.setPeriodPreset('all')">كافة الفترات</button>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <label for="reportMonthInput" style="font-size: 0.85rem; font-weight: 700; color: var(--text-secondary);">أو اختر شهراً محدداً:</label>
+                <input type="month" id="reportMonthInput" class="form-control" style="width: auto; padding: 6px 12px;">
+              </div>
+            </div>
+          </div>
+
+          <!-- معادلة الربح المباشرة -->
+          <div class="profit-formula-card">
+            <div class="profit-formula-title">معادلة حاسبة الأرباح الشاملة: (المبيعات + الإيرادات الأخرى) − (تكلفة البضاعة + المصروفات اليومية) = صافي الربح</div>
+            <div class="profit-formula-eq" id="repFormulaDisplay"></div>
+          </div>
+
+          <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px;">
+            <div class="stat-card stat-primary">
+              <div class="stat-card-header"><span class="stat-card-title">إجمالي المبيعات</span><span class="stat-card-icon">🛒</span></div>
+              <div class="stat-card-value tabular-num" id="repTotalSales">0 ج.م</div>
+              <div class="stat-card-footer"><span id="repSalesBreakdown">كاش: 0 · شكك: 0</span></div>
+            </div>
+            <div class="stat-card stat-emerald">
+              <div class="stat-card-header"><span class="stat-card-title">الإيرادات الأخرى (+)</span><span class="stat-card-icon">➕</span></div>
+              <div class="stat-card-value tabular-num" id="repOtherRevenues" style="color: var(--success);">0 ج.م</div>
+              <div class="stat-card-footer"><span>عمولات وتركيب وإيرادات إضافية</span></div>
+            </div>
+            <div class="stat-card stat-slate">
+              <div class="stat-card-header"><span class="stat-card-title">تكلفة البضاعة المباعة (−)</span><span class="stat-card-icon">📦</span></div>
+              <div class="stat-card-value tabular-num" id="repTotalCogs" style="color: var(--danger);">0 ج.م</div>
+              <div class="stat-card-footer"><span>سعر تكلفة القطع المباعة</span></div>
+            </div>
+            <div class="stat-card stat-amber">
+              <div class="stat-card-header"><span class="stat-card-title">المصروفات اليومية (−)</span><span class="stat-card-icon">💸</span></div>
+              <div class="stat-card-value tabular-num" id="repDailyExpenses" style="color: var(--danger);">0 ج.م</div>
+              <div class="stat-card-footer"><span>إيجار، كهرباء، رواتب، نقل...</span></div>
+            </div>
+            <div class="stat-card stat-emerald">
+              <div class="stat-card-header"><span class="stat-card-title">صافي الربح النهائي</span><span class="stat-card-icon">💰</span></div>
+              <div class="stat-card-value tabular-num" id="repNetProfit" style="font-size: 1.8rem;">0 ج.م</div>
+              <div class="stat-card-footer"><span id="repGrossProfitHint">مجمل الربح: 0 ج.م</span></div>
+            </div>
+          </div>
+
+          <!-- مقارنة أداء الشهر الحالي بالشهر السابق -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title"><span>⚖️</span><span>مقارنة أداء الشهر الحالي بالشهر السابق</span></div>
+            </div>
+            <div class="card-body">
+              <div class="comp-bars-grid" id="monthComparisonChart" style="margin-bottom: 20px;"></div>
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>البند المالي</th>
+                      <th id="compCurMonthHeader">الشهر الحالي</th>
+                      <th id="compPrevMonthHeader">الشهر السابق</th>
+                      <th>الفرق ومؤشر الأداء</th>
+                    </tr>
+                  </thead>
+                  <tbody id="monthComparisonBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- سجل المصروفات اليومية والإيرادات الأخرى -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title"><span>📑</span><span>سجل المصروفات اليومية والإيرادات الأخرى</span></div>
+              <div style="display: flex; gap: 8px;">
+                <button class="btn btn-secondary btn-sm" onclick="Reports.openFinancialModal('expense')">➖ إضافة مصروف</button>
+                <button class="btn btn-success btn-sm" onclick="Reports.openFinancialModal('revenue')">➕ إضافة إيراد</button>
+              </div>
+            </div>
+            <div class="card-body" style="padding: 0;">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 45px;">#</th>
+                      <th>النوع</th>
+                      <th>البيان</th>
+                      <th>التصنيف</th>
+                      <th>التاريخ</th>
+                      <th>المبلغ</th>
+                      <th style="width: 70px;">حذف</th>
+                    </tr>
+                  </thead>
+                  <tbody id="financialEntriesBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             8. شاشة النسخ الاحتياطي والإعدادات والأمان (Backup & PIN Settings - للمدير فقط)
+             ================================================================ -->
+        <section class="view-section manager-only" id="view-backup">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">💾 النسخ الاحتياطي وإعدادات الأمان والصلاحيات</h2>
+              <p class="section-subtitle">تصدير واستيراد نسخة احتياطية كاملة في ملف واحد، وإدارة أرقام PIN للمدير والكاشير</p>
+            </div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px;">
+            <div class="card">
+              <div class="card-header"><div class="card-title"><span>📤</span><span>تصدير نسخة احتياطية كاملة (ملف واحد)</span></div></div>
+              <div class="card-body">
+                <p style="font-size: 0.92rem; color: var(--text-secondary); margin-bottom: 18px; line-height: 1.7;">
+                  تصدير كافة بيانات IndexedDB (العملاء، الشكك، المخازن، المخزون، الموردين، فواتير الشراء، المبيعات، المصروفات، والإعدادات) في ملف JSON واحد.
+                </p>
+                <button class="btn btn-primary btn-lg" id="exportBackupBtn" style="width: 100%;">📥 تصدير النسخة الكاملة الآن</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header"><div class="card-title"><span>📥</span><span>استيراد نسخة احتياطية كاملة</span></div></div>
+              <div class="card-body">
+                <p style="font-size: 0.92rem; color: var(--text-secondary); margin-bottom: 18px; line-height: 1.7;">
+                  استعادة النظام بالكامل من ملف JSON تم تصديره مسبقاً (متوافق مع النسخ الاحتياطية القديمة والاحترافية).
+                </p>
+                <input type="file" id="importBackupFileInput" accept=".json" style="display: none;">
+                <button class="btn btn-secondary btn-lg" id="importBackupBtn" style="width: 100%;">📂 اختيار ملف واستيراد النسخة</button>
+              </div>
+            </div>
+
+            <!-- إعدادات أرقام الـ PIN واسم النشاط -->
+            <div class="card" style="grid-column: 1 / -1;">
+              <div class="card-header"><div class="card-title"><span>🔐</span><span>إعدادات صلاحيات الدخول وأرقام الـ PIN</span></div></div>
+              <div class="card-body">
+                <form id="pinSettingsForm">
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; align-items: end;">
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label class="form-label" for="settingStoreName">اسم المؤسسة / المحل (في الفواتير):</label>
+                      <input type="text" id="settingStoreName" class="form-control" value="T-Heavy-Parts" required>
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label class="form-label" for="settingManagerPin">الرقم السري للمدير (PIN):</label>
+                      <input type="text" inputmode="numeric" id="settingManagerPin" class="form-control tabular-num" minlength="4" maxlength="8" required>
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label class="form-label" for="settingCashierPin">الرقم السري للكاشير (PIN):</label>
+                      <input type="text" inputmode="numeric" id="settingCashierPin" class="form-control tabular-num" minlength="4" maxlength="8" required>
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label class="radio-label" style="padding: 10px 0;">
+                        <input type="checkbox" id="settingLockEnabled" checked>
+                        <span>تفعيل القفل بالرقم السري عند الدخول</span>
+                      </label>
+                    </div>
+                  </div>
+                  <div style="margin-top: 16px; display: flex; gap: 10px; flex-wrap: wrap;">
+                    <button type="submit" class="btn btn-primary">💾 حفظ إعدادات الصلاحيات</button>
+                    <button type="button" class="btn btn-secondary" onclick="Auth.lockScreen()">🔒 قفل الشاشة وتجربة الدخول الآن</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            <!-- إعدادات تنبيهات مديونية الموردين ونواقص المنتجات -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title"><span>🔔</span><span>تنبيه مديونية الموردين وأولويات السداد</span></div>
+              </div>
+              <div class="card-body">
+                <form id="supplierAlertSettingsForm">
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; align-items: end;">
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label class="form-label" for="settingSupplierAlertLimit"><span class="required">*</span> حد التنبيه للمورد (ج.م):</label>
+                      <input type="number" id="settingSupplierAlertLimit" class="form-control tabular-num" min="0" step="any" value="10000" required style="font-weight: 800; font-size: 1.05rem;">
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <button type="submit" class="btn btn-primary" style="width: 100%;">💾 حفظ حد الموردين</button>
+                    </div>
+                  </div>
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border-light);">
+                    <span style="font-size: 0.85rem; font-weight: 700; color: var(--text-muted);">تحديد سريع:</span>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="Backup.setQuickSupplierAlertLimit(5000)">5,000</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="Backup.setQuickSupplierAlertLimit(10000)">10,000</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="Backup.setQuickSupplierAlertLimit(20000)">20,000</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="Backup.setQuickSupplierAlertLimit(50000)">50,000</button>
+                  </div>
+                  <p style="font-size: 0.84rem; color: var(--text-muted); margin-top: 10px;">
+                    أي مورد يتجاوز صافي رصيده المستحق هذا الحد يظهر في تنبيهات أولويات السداد بصفحة الموردين.
+                  </p>
+                </form>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title"><span>📦</span><span>تنبيه نواقص المنتجات في الشاشة الرئيسية</span></div>
+              </div>
+              <div class="card-body">
+                <form id="productAlertSettingsForm">
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; align-items: end;">
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label class="form-label" for="settingProductAlertLimit"><span class="required">*</span> حد التنبيه للكمية (قطعة فأقل):</label>
+                      <input type="number" id="settingProductAlertLimit" class="form-control tabular-num" min="0" step="1" value="3" required style="font-weight: 800; font-size: 1.05rem;">
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <button type="submit" class="btn btn-primary" style="width: 100%;">💾 حفظ حد المنتجات</button>
+                    </div>
+                  </div>
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border-light);">
+                    <span style="font-size: 0.85rem; font-weight: 700; color: var(--text-muted);">تحديد سريع:</span>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="Backup.setQuickProductAlertLimit(2)">2</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="Backup.setQuickProductAlertLimit(3)">3</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="Backup.setQuickProductAlertLimit(5)">5</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="Backup.setQuickProductAlertLimit(10)">10</button>
+                  </div>
+                  <p style="font-size: 0.84rem; color: var(--text-muted); margin-top: 10px;">
+                    أي منتج يصل إجمالي رصيده في المخازن إلى هذا الحد أو أقل يظهر تلقائياً في تنبيهات الشاشة الرئيسية.
+                  </p>
+                </form>
+              </div>
+            </div>
+
+            <!-- إدارة أصناف / مجموعات المنتجات -->
+            <div class="card" style="grid-column: 1 / -1;">
+              <div class="card-header">
+                <div class="card-title"><span>🏷️</span><span>أصناف ومجموعات المنتجات (تقسيم المخزون والطباعة حسب الصنف)</span></div>
+                <span id="productCategoriesCountBadge" style="font-size: 0.85rem; font-weight: 700; color: var(--primary);">0 صنف</span>
+              </div>
+              <div class="card-body">
+                <form id="addProductCategoryForm" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 16px;">
+                  <div class="form-group" style="flex: 1; min-width: 220px; margin-bottom: 0;">
+                    <label class="form-label" for="newProductCategoryInput">إضافة صنف / مجموعة جديدة:</label>
+                    <input type="text" id="newProductCategoryInput" class="form-control" placeholder="مثال: الحدادة، الزجاج، الموتور، الإطارات..." required>
+                  </div>
+                  <button type="submit" class="btn btn-primary">➕ إضافة الصنف</button>
+                </form>
+                <div id="productCategoriesList" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px;"></div>
+                <p style="font-size: 0.84rem; color: var(--text-muted); margin-top: 12px; margin-bottom: 0;">
+                  يتم تقسيم المنتجات في المخزون وتقارير PDF للنواقص حسب هذه الأصناف التي تحددها هنا. تعديل اسم صنف يقوم بتحديث كافة المنتجات التابعة له تلقائياً.
+                </p>
+              </div>
+            </div>
+
+            <!-- إعداد المظهر والوضع الليلي -->
+            <div class="card" style="grid-column: 1 / -1;">
+              <div class="card-header">
+                <div class="card-title"><span>🌙</span><span>المظهر والوضع الليلي</span></div>
+                <span id="settingsThemeStatus" style="font-size: 0.85rem; font-weight: 700; color: var(--text-muted);">الوضع الحالي: نهاري (فاتح) ☀️</span>
+              </div>
+              <div class="card-body" style="display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;">
+                <p style="font-size: 0.9rem; color: var(--text-secondary); margin: 0;">
+                  تفعيل الوضع الليلي (الداكن) لتقليل إجهاد العين أثناء العمل الليلي مع الحفاظ على طباعة الفواتير باللون الأبيض القياسي.
+                </p>
+                <button type="button" id="settingsThemeToggleBtn" class="btn btn-secondary theme-toggle-btn" onclick="UI.toggleTheme()">
+                  🌙 التبديل إلى الوضع الليلي
+                </button>
+              </div>
+            </div>
+
+            <!-- معلومات قاعدة البيانات -->
+            <div class="card" style="grid-column: 1 / -1;">
+              <div class="card-header"><div class="card-title"><span>⚙️</span><span>حالة قاعدة البيانات المحلية (IndexedDB: TruckPartsDB)</span></div></div>
+              <div class="card-body">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 20px;">
+                  <div style="background: #f8fafc; padding: 14px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+                    <div style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700;">العملاء</div>
+                    <div style="font-size: 1.25rem; font-weight: 900; color: var(--primary);" class="tabular-num" id="backupCustCount">0 عميل</div>
+                  </div>
+                  <div style="background: #f8fafc; padding: 14px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+                    <div style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700;">حركات الشكك</div>
+                    <div style="font-size: 1.25rem; font-weight: 900; color: var(--success);" class="tabular-num" id="backupProdCount">0 معاملة</div>
+                  </div>
+                  <div style="background: #f8fafc; padding: 14px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+                    <div style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700;">المخازن والمخزون</div>
+                    <div style="font-size: 1.15rem; font-weight: 900; color: var(--text-primary);" class="tabular-num" id="backupInvCount">0 صنف</div>
+                  </div>
+                  <div style="background: #f8fafc; padding: 14px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+                    <div style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700;">الفواتير</div>
+                    <div style="font-size: 1.05rem; font-weight: 800; color: var(--text-secondary);" class="tabular-num" id="backupPurCount">0 فاتورة</div>
+                  </div>
+                  <div style="background: #f8fafc; padding: 14px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+                    <div style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700;">التاريخ</div>
+                    <div style="font-size: 1.1rem; font-weight: 800; color: var(--text-secondary);" class="tabular-num" id="backupCurrentDate">-</div>
+                  </div>
+                </div>
+
+                <div style="display: flex; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--border-light); padding-top: 18px;">
+                  <button class="btn btn-secondary" id="seedDemoDataBtn">🚚 تعبئة بيانات نموذجية</button>
+                  <button class="btn btn-danger" id="clearDatabaseBtn">⚠️ مسح كافة البيانات نهائيًا</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <!-- ====================================================================
+       النوافذ المنبثقة (Modals)
+       ==================================================================== -->
+
+  <!-- 1. مودال إضافة عميل جديد -->
+  <div class="modal-backdrop" id="addCustomerModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title"><span>➕</span><span>إضافة عميل جديد</span></h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('addCustomerModal')">✕</button>
+      </div>
+      <form id="addCustomerForm">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label" for="newCustomerName"><span class="required">*</span> اسم العميل أو اسم الورشة / الشركة:</label>
+            <input type="text" id="newCustomerName" class="form-control" placeholder="مثال: الحاج محمد الصعيدي" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="newCustomerVehicle">اسم العربية / نوع الشاحنة:</label>
+            <input type="text" id="newCustomerVehicle" class="form-control" placeholder="مثال: مرسيدس اكتروس MP3">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="newCustomerPhone">رقم الهاتف للتواصل:</label>
+            <input type="tel" id="newCustomerPhone" class="form-control" placeholder="مثال: 01012345678">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="UI.closeModal('addCustomerModal')">إلغاء</button>
+          <button type="submit" class="btn btn-primary" id="saveCustomerBtn">حفظ العميل</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 2. مودال تعديل بيانات عميل -->
+  <div class="modal-backdrop" id="editCustomerModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title"><span>✏️</span><span>تعديل بيانات العميل</span></h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('editCustomerModal')">✕</button>
+      </div>
+      <form id="editCustomerForm">
+        <input type="hidden" id="editCustomerId">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label" for="editCustomerName"><span class="required">*</span> اسم العميل:</label>
+            <input type="text" id="editCustomerName" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="editCustomerVehicle">اسم العربية / نوع الشاحنة:</label>
+            <input type="text" id="editCustomerVehicle" class="form-control">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="editCustomerPhone">رقم الهاتف:</label>
+            <input type="tel" id="editCustomerPhone" class="form-control">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="UI.closeModal('editCustomerModal')">إلغاء</button>
+          <button type="submit" class="btn btn-primary" id="updateCustomerBtn">تحديث البيانات</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3. مودال إضافة أصناف لحساب العميل (اسم الأصناف، سعر الأصناف، تاريخ الأصناف فقط) -->
+  <div class="modal-backdrop" id="addProductModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title"><span>➕</span><span>إضافة أصناف لحساب العميل</span></h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('addProductModal')">✕</button>
+      </div>
+      <form id="addProductForm">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label" for="newProdName"><span class="required">*</span> اسم الأصناف:</label>
+            <textarea id="newProdName" rows="3" class="form-control" style="line-height: 1.6; resize: vertical;" placeholder="اكتب اسم الصنف أو جميع المنتجات المشتراة معاً في هذه الخانة لتوفير المساحة...&#10;مثال: 2 تيل فرامل + فلتر جاز + مسمار ميزان" required></textarea>
+            <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 4px;">
+              يمكنك كتابة أكثر من منتج في هذه الخانة الواحدة بدلاً من تسجيل كل منتج في سطر منفصل.
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="newProdPrice"><span class="required">*</span> سعر الأصناف (جنيه):</label>
+              <input type="number" id="newProdPrice" class="form-control" placeholder="مثال: 3500" min="0" step="any" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="newProdDate"><span class="required">*</span> تاريخ الأصناف:</label>
+              <input type="date" id="newProdDate" class="form-control" required>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="UI.closeModal('addProductModal')">إلغاء</button>
+          <button type="submit" class="btn btn-primary" id="saveProductBtn">حفظ الأصناف وإضافتها للحساب</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3.1 مودال تعديل صنف مسجل -->
+  <div class="modal-backdrop" id="editProductModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title"><span>✏️</span><span>تعديل الصنف المسجل</span></h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('editProductModal')">✕</button>
+      </div>
+      <form id="editProductForm">
+        <input type="hidden" id="editProdId">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label" for="editProdName"><span class="required">*</span> اسم الأصناف / البيان:</label>
+            <textarea id="editProdName" rows="3" class="form-control" style="line-height: 1.6; resize: vertical;" required></textarea>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="editProdPrice"><span class="required">*</span> القيمة (جنيه):</label>
+            <input type="number" id="editProdPrice" class="form-control" step="any" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="editProdDate"><span class="required">*</span> التاريخ:</label>
+            <input type="date" id="editProdDate" class="form-control" required>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="UI.closeModal('editProductModal')">إلغاء</button>
+          <button type="submit" class="btn btn-primary" id="updateProductBtn">حفظ التعديلات</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3.2 مودال تسجيل دفعة مسددة -->
+  <div class="modal-backdrop" id="addPaymentModal">
+    <div class="modal-dialog">
+      <div class="modal-header" style="background: linear-gradient(135deg, #059669 0%, #047857 100%);">
+        <h3 class="modal-title" style="color: #ffffff;"><span>💵</span><span>تسجيل دفعة مسددة / سداد نقدي</span></h3>
+        <button class="modal-close-btn" style="color: #ffffff;" onclick="UI.closeModal('addPaymentModal')">✕</button>
+      </div>
+      <form id="addPaymentForm">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label" for="paymentAmount"><span class="required">*</span> المبلغ المسدد نقدًا (جنيه):</label>
+            <input type="number" id="paymentAmount" class="form-control" placeholder="مثال: 5000" min="0.1" step="any" required style="font-size: 1.2rem; font-weight: 800; color: #059669;">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="paymentNotes">البيان / طريقة السداد:</label>
+            <input type="text" id="paymentNotes" class="form-control" list="paymentMethodsList" value="سداد دفعة نقدية من الحساب">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="paymentDate"><span class="required">*</span> تاريخ السداد:</label>
+            <input type="date" id="paymentDate" class="form-control" required>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="UI.closeModal('addPaymentModal')">إلغاء</button>
+          <button type="submit" class="btn btn-success" id="savePaymentBtn">✓ تأكيد خصم المبلغ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4. مودال كشف الحساب والطباعة / PDF -->
+  <div class="modal-backdrop" id="printStatementModal">
+    <div class="modal-dialog" style="max-width: 860px; max-height: 92vh; display: flex; flex-direction: column;">
+      <div class="modal-header">
+        <h3 class="modal-title"><span>🖨️</span><span>معاينة وطباعة كشف الحساب / حفظ PDF</span></h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('printStatementModal')">✕</button>
+      </div>
+      <div class="modal-body" style="background: #f8fafc; padding: 16px; overflow-y: auto;">
+        <div id="printableStatementArea" style="overflow-x: auto;"></div>
+      </div>
+      <div class="modal-footer" style="flex-wrap: wrap; justify-content: space-between; gap: 10px;">
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="CustomerProducts.downloadStatementHtml()">📥 تنزيل على الجهاز (HTML)</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="CustomerProducts.exportStatementToExcel()">📊 تصدير Excel</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="CustomerProducts.exportStatementToCSV()">📄 تصدير CSV</button>
+          <button type="button" class="btn btn-success btn-sm" onclick="CustomerProducts.copyStatementForWhatsApp()">💬 مشاركة واتساب</button>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-secondary" onclick="UI.closeModal('printStatementModal')">إغلاق</button>
+          <button type="button" class="btn btn-secondary" onclick="CustomerProducts.executeDirectPrint()">🖨️ طباعة / PDF</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4b. مودال معاينة وتنزيل الفواتير والتقارير العامة (متوافق مع الموبايل والكمبيوتر) -->
+  <div class="modal-backdrop" id="documentPreviewModal">
+    <div class="modal-dialog" style="max-width: 880px; max-height: 92vh; display: flex; flex-direction: column;">
+      <div class="modal-header">
+        <h3 class="modal-title"><span>📄</span><span id="documentPreviewTitle">معاينة وتنزيل المستند</span></h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('documentPreviewModal')">✕</button>
+      </div>
+      <div class="modal-body" style="background: #f8fafc; padding: 14px; overflow-y: auto;">
+        <div id="documentPreviewArea" style="overflow-x: auto;"></div>
+      </div>
+      <div class="modal-footer" style="flex-wrap: wrap; justify-content: space-between; gap: 8px;">
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="UI.downloadActivePreviewHtml()">📥 تنزيل على الجهاز (HTML)</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="UI.printActivePreviewDoc()">🖨️ طباعة / PDF</button>
+        </div>
+        <button type="button" class="btn btn-secondary" onclick="UI.closeModal('documentPreviewModal')">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. مودال إنشاء مخزن جديد -->
+  <div class="modal-backdrop" id="addWarehouseModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title"><span>🏭</span><span>إنشاء مخزن / فرع جديد</span></h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('addWarehouseModal')">✕</button>
+      </div>
+      <form id="addWarehouseForm">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label" for="newWarehouseName"><span class="required">*</span> اسم المخزن / الفرع:</label>
+            <input type="text" id="newWarehouseName" class="form-control" placeholder="مثال: مخزن قطع المرسيدس / الفرع الثاني" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="newWarehouseLocation">الموقع / الوصف:</label>
+            <input type="text" id="newWarehouseLocation" class="form-control" placeholder="مثال: المنطقة الصناعية">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="UI.closeModal('addWarehouseModal')">إلغاء</button>
+          <button type="submit" class="btn btn-primary">حفظ المخزن</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 6. مودال إضافة / تعديل صنف بالمخزون (بدون باركود) -->
+  <div class="modal-backdrop" id="inventoryModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title" id="inventoryModalTitle">إضافة صنف جديد للمخازن</h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('inventoryModal')">✕</button>
+      </div>
+      <form id="saveInventoryForm">
+        <input type="hidden" id="editInvId">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label" for="invName"><span class="required">*</span> اسم الصنف / قطعة الغيار:</label>
+            <input type="text" id="invName" class="form-control" list="truckPartsCommonList" required>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="invCategory"><span class="required">*</span> الصنف / المجموعة:</label>
+              <select id="invCategory" class="form-control" required></select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="invUnit">الوحدة:</label>
+              <input type="text" id="invUnit" class="form-control" value="قطعة">
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="invCostPrice"><span class="required">*</span> سعر التكلفة (الشراء):</label>
+              <input type="number" id="invCostPrice" class="form-control" min="0" step="any" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="invSellPrice"><span class="required">*</span> سعر البيع المقترح:</label>
+              <input type="number" id="invSellPrice" class="form-control" min="0" step="any" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="invMinStock">حد التنبيه للنواقص:</label>
+              <input type="number" id="invMinStock" class="form-control" min="0" value="2">
+            </div>
+          </div>
+          <div style="background: #f8fafc; padding: 12px; border-radius: var(--radius-md); border: 1px solid var(--border-light);" id="invWarehouseStockInputs"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="UI.closeModal('inventoryModal')">إلغاء</button>
+          <button type="submit" class="btn btn-primary">حفظ الصنف بالمخازن</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 6.1 مودال اختيار الصنف لتنزيل كشف النواقص الخاصة به فقط -->
+  <div class="modal-backdrop" id="lowStockCategoryPdfModal">
+    <div class="modal-dialog" style="max-width: 540px;">
+      <div class="modal-header">
+        <h3 class="modal-title"><span>📥</span><span>تنزيل كشف نواقص صنف محدد</span></h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('lowStockCategoryPdfModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 14px;">
+          اختر الصنف / المجموعة لتحميل ملف بالمنتجات الناقصة داخل هذا الصنف فقط على جهازك:
+        </p>
+        <div id="lowStockCategoryPdfButtons" style="display: grid; gap: 10px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="UI.closeModal('lowStockCategoryPdfModal')">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7. مودال تحويل البضاعة بين المخازن -->
+  <div class="modal-backdrop" id="transferStockModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title"><span>🔄</span><span>تحويل كمية بضاعة بين المخازن</span></h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('transferStockModal')">✕</button>
+      </div>
+      <form id="transferStockForm">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label" for="transferItemId"><span class="required">*</span> الصنف المراد تحويله:</label>
+            <select id="transferItemId" class="form-control" onchange="Warehouses.updateTransferAvailableHint()" required></select>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="transferFromWhId"><span class="required">*</span> من مخزن (المصدر):</label>
+              <select id="transferFromWhId" class="form-control" onchange="Warehouses.updateTransferAvailableHint()" required></select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="transferToWhId"><span class="required">*</span> إلى مخزن (المستلم):</label>
+              <select id="transferToWhId" class="form-control" required></select>
+            </div>
+          </div>
+          <div id="transferAvailableHint" style="font-size: 0.85rem; font-weight: 700; color: var(--primary); margin-bottom: 14px;"></div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="transferQty"><span class="required">*</span> الكمية المحولة:</label>
+              <input type="number" id="transferQty" class="form-control" min="1" step="any" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="transferDate">التاريخ:</label>
+              <input type="date" id="transferDate" class="form-control" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="transferNotes">ملاحظات:</label>
+            <input type="text" id="transferNotes" class="form-control" placeholder="سبب التحويل أو اسم المستلم...">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="UI.closeModal('transferStockModal')">إلغاء</button>
+          <button type="submit" class="btn btn-primary">✓ تأكيد التحويل</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 8. مودال إضافة / تعديل مورد -->
+  <div class="modal-backdrop" id="supplierModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title" id="supplierModalTitle">إضافة مورد جديد</h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('supplierModal')">✕</button>
+      </div>
+      <form id="saveSupplierForm">
+        <input type="hidden" id="editSupplierId">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label" for="supName"><span class="required">*</span> اسم المورد:</label>
+            <input type="text" id="supName" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="supCompany">اسم الشركة / التخصص:</label>
+            <input type="text" id="supCompany" class="form-control">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="supPhone">رقم الهاتف:</label>
+            <input type="tel" id="supPhone" class="form-control">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="supNotes">ملاحظات:</label>
+            <input type="text" id="supNotes" class="form-control">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="UI.closeModal('supplierModal')">إلغاء</button>
+          <button type="submit" class="btn btn-primary">حفظ المورد</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 9. مودال تسجيل فاتورة شراء من مورد -->
+  <div class="modal-backdrop" id="purchaseInvoiceModal">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 class="modal-title"><span>🧾</span><span>تسجيل فاتورة شراء وتوريد للمخزن</span></h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('purchaseInvoiceModal')">✕</button>
+      </div>
+      <form id="purchaseInvoiceForm">
+        <div class="modal-body">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px;">
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label" for="purSupplierId"><span class="required">*</span> المورد:</label>
+              <select id="purSupplierId" class="form-control" required></select>
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label" for="purWarehouseId"><span class="required">*</span> المخزن المستلم:</label>
+              <select id="purWarehouseId" class="form-control" required></select>
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label" for="purDate">التاريخ:</label>
+              <input type="date" id="purDate" class="form-control" required>
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label" for="purInvoiceNumber">رقم الفاتورة:</label>
+              <input type="text" id="purInvoiceNumber" class="form-control">
+            </div>
+          </div>
+
+          <div class="order-products-builder">
+            <div class="products-builder-header">
+              <strong>أصناف فاتورة الشراء (تُضاف تلقائياً لرصيد المخزن)</strong>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="Suppliers.addPurchaseItemRow()">➕ إضافة صنف</button>
+            </div>
+            <div id="purchaseItemsContainer"></div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="purPaidAmount">المبلغ المدفوع للمورد الآن (ج.م):</label>
+              <input type="number" id="purPaidAmount" class="form-control" min="0" step="any" value="0">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="purNotes">ملاحظات الفاتورة:</label>
+              <input type="text" id="purNotes" class="form-control" placeholder="اختياري">
+            </div>
+          </div>
+
+          <div class="order-live-total-box" style="gap: 16px; flex-wrap: wrap;">
+            <div>
+              <div style="font-size: 0.8rem; color: #cbd5e1;">إجمالي الفاتورة</div>
+              <div class="total-value tabular-num" id="purLiveTotal">0 ج.م</div>
+            </div>
+            <div>
+              <div style="font-size: 0.8rem; color: #cbd5e1;">المتبقي للمورد (آجل)</div>
+              <div class="total-value tabular-num" id="purLiveRemaining" style="color: #fca5a5;">0 ج.م</div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="UI.closeModal('purchaseInvoiceModal')">إلغاء</button>
+          <button type="submit" class="btn btn-primary">✓ حفظ الفاتورة وتحديث المخزن</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 10. مودال سداد دفعة لمورد -->
+  <div class="modal-backdrop" id="supplierPaymentModal">
+    <div class="modal-dialog" style="max-width: 480px;">
+      <div class="modal-header">
+        <h3 class="modal-title"><span>💵</span><span>سداد دفعة للمورد: <span id="supPaySupplierNameLabel"></span></span></h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('supplierPaymentModal')">✕</button>
+      </div>
+      <form id="supplierPaymentForm">
+        <input type="hidden" id="supPaySupplierId">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label" for="supPayAmount"><span class="required">*</span> المبلغ المدفوع للمورد (ج.م):</label>
+            <input type="number" id="supPayAmount" class="form-control" min="0.1" step="any" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="supPayDate">التاريخ:</label>
+            <input type="date" id="supPayDate" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="supPayNotes">ملاحظات / طريقة السداد:</label>
+            <input type="text" id="supPayNotes" class="form-control" value="سداد دفعة نقدية للمورد">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="UI.closeModal('supplierPaymentModal')">إلغاء</button>
+          <button type="submit" class="btn btn-success">✓ تأكيد السداد</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 10b. مودال تسجيل فاتورة بيع / مرتجع بضاعة للمورد -->
+  <div class="modal-backdrop" id="supplierSaleModal">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 class="modal-title"><span>📤</span><span>تسجيل فاتورة بيع / مرتجع بضاعة للمورد</span></h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('supplierSaleModal')">✕</button>
+      </div>
+      <form id="supplierSaleForm">
+        <div class="modal-body">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px;">
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label" for="supSaleSupplierId"><span class="required">*</span> المورد:</label>
+              <select id="supSaleSupplierId" class="form-control" required></select>
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label" for="supSaleWarehouseId"><span class="required">*</span> الصرف من مخزن:</label>
+              <select id="supSaleWarehouseId" class="form-control" onchange="Suppliers.renderSupplierSaleDraftRows()" required></select>
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label" for="supSaleDate">التاريخ:</label>
+              <input type="date" id="supSaleDate" class="form-control" required>
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label" for="supSaleInvoiceNumber">رقم الفاتورة:</label>
+              <input type="text" id="supSaleInvoiceNumber" class="form-control">
+            </div>
+          </div>
+
+          <div class="order-products-builder">
+            <div class="products-builder-header">
+              <strong>الأصناف المباعة / المرتجعة للمورد (تُخصم من المخزن)</strong>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="Suppliers.addSupplierSaleRow()">➕ إضافة صنف</button>
+            </div>
+            <div id="supplierSaleItemsContainer"></div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="supSalePaidAmount">المبلغ المستلم نقداً من المورد الآن (إن وجد):</label>
+              <input type="number" id="supSalePaidAmount" class="form-control tabular-num" min="0" step="any" value="0">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="supSaleNotes">ملاحظات / سبب البيع أو المرتجع:</label>
+              <input type="text" id="supSaleNotes" class="form-control" placeholder="مرتجع أو بيع بضاعة للمورد">
+            </div>
+          </div>
+
+          <div class="order-live-total-box" style="gap: 16px; flex-wrap: wrap;">
+            <div>
+              <div style="font-size: 0.8rem; color: #cbd5e1;">إجمالي الفاتورة</div>
+              <div class="total-value tabular-num" id="supSaleLiveTotal">0 ج.م</div>
+            </div>
+            <div>
+              <div style="font-size: 0.8rem; color: #cbd5e1;">يُخصم من حساب المورد</div>
+              <div class="total-value tabular-num" id="supSaleLiveDeduction" style="color: #93c5fd;">0 ج.م</div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="UI.closeModal('supplierSaleModal')">إلغاء</button>
+          <button type="submit" class="btn btn-primary">✓ حفظ الفاتورة وتحديث الحساب</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 10c. مودال كشف حساب المورد (تفصيلي ومختصر مع التنزيل المباشر للموبايل) -->
+  <div class="modal-backdrop" id="supplierStatementModal">
+    <div class="modal-dialog" style="max-width: 880px; max-height: 92vh; display: flex; flex-direction: column;">
+      <div class="modal-header">
+        <h3 class="modal-title"><span>📄</span><span>كشف حساب المورد (تفصيلي / مختصر)</span></h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('supplierStatementModal')">✕</button>
+      </div>
+      <div style="padding: 12px 18px; border-bottom: 1px solid var(--border-light); background: var(--bg-subtle, #f1f5f9); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;">
+        <div id="supplierStatementModeTabs" style="display: flex; gap: 6px; flex-wrap: wrap;">
+          <button type="button" class="filter-chip active" data-stmt-mode="detailed" onclick="Suppliers.setStatementModalMode('detailed')" style="border: 1px solid var(--border-medium);">📄 كشف حساب تفصيلي</button>
+          <button type="button" class="filter-chip" data-stmt-mode="summary" onclick="Suppliers.setStatementModalMode('summary')" style="border: 1px solid var(--border-medium);">📋 كشف حساب مختصر</button>
+        </div>
+        <div style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700;">
+          جاهز للمعاينة والتنزيل مباشرة على الموبايل والكمبيوتر
+        </div>
+      </div>
+      <div class="modal-body" style="background: #f8fafc; padding: 14px; overflow-y: auto;">
+        <div id="supplierStatementPreviewArea" style="overflow-x: auto;"></div>
+      </div>
+      <div class="modal-footer" style="flex-wrap: wrap; justify-content: space-between; gap: 8px;">
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="Suppliers.downloadSupplierStatementHtml(Suppliers.statementMode)">📥 تنزيل على الجهاز (HTML)</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="Suppliers.downloadSupplierStatementExcel(Suppliers.statementMode)">📊 تنزيل Excel</button>
+          <button type="button" class="btn btn-success btn-sm" onclick="Suppliers.shareSupplierStatementWhatsApp(Suppliers.statementMode)">💬 مشاركة واتساب</button>
+        </div>
+        <button type="button" class="btn btn-secondary" onclick="UI.closeModal('supplierStatementModal')">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 11. مودال تسجيل مصروف يومي أو إيراد إضافي -->
+  <div class="modal-backdrop" id="financialEntryModal">
+    <div class="modal-dialog" style="max-width: 500px;">
+      <div class="modal-header">
+        <h3 class="modal-title"><span>📑</span><span>تسجيل مصروف يومي / إيراد آخر</span></h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('financialEntryModal')">✕</button>
+      </div>
+      <form id="financialEntryForm">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label" for="finEntryType">نوع القيد المالي:</label>
+            <select id="finEntryType" class="form-control">
+              <option value="expense">➖ مصروف يومي (إيجار، كهرباء، رواتب، نثريات...)</option>
+              <option value="revenue">➕ إيراد إضافي (تركيب، عمولة، بيع خردة...)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="finTitle"><span class="required">*</span> البيان / الوصف:</label>
+            <input type="text" id="finTitle" class="form-control" placeholder="مثال: فاتورة كهرباء / إيجار / عمولة" required>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="finAmount"><span class="required">*</span> المبلغ (ج.م):</label>
+              <input type="number" id="finAmount" class="form-control" min="0.1" step="any" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="finDate">التاريخ:</label>
+              <input type="date" id="finDate" class="form-control" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="finCategory">التصنيف:</label>
+            <input type="text" id="finCategory" class="form-control" placeholder="تشغيل / إيجارات / خدمات...">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="finNotes">ملاحظات:</label>
+            <input type="text" id="finNotes" class="form-control">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="UI.closeModal('financialEntryModal')">إلغاء</button>
+          <button type="submit" class="btn btn-primary">حفظ القيد المالي</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 12. مودال التأكيد الموحد -->
+  <div class="modal-backdrop" id="confirmModal">
+    <div class="modal-dialog" style="max-width: 460px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="confirmModalTitle">تأكيد الإجراء</h3>
+        <button class="modal-close-btn" id="closeConfirmModalBtn">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirmModalMessage" style="font-size: 1rem; color: var(--text-primary); line-height: 1.6;">هل أنت متأكد من الاستمرار؟</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="cancelModalBtn">إلغاء</button>
+        <button type="button" class="btn btn-danger-solid" id="confirmModalBtn">نعم، تأكيد</button>
+      </div>
+    </div>
+  </div>
+
+  <datalist id="paymentMethodsList">
+    <option value="سداد نقدي باليد (كاش)">
+    <option value="تحويل فودافون كاش">
+    <option value="تحويل عبر تطبيق إنستاباي InstaPay">
+    <option value="سداد دفعة تحت الحساب">
+    <option value="تحويل بنكي">
+    <option value="تصفية الحساب بالكامل">
+  </datalist>
+
+  <datalist id="truckPartsCommonList"></datalist>
+
+  <!-- إطار طباعة خفي معزول لتصدير PDF والطباعة المباشرة -->
+  <iframe id="printHiddenIframe" style="position: absolute; width: 0; height: 0; border: none; visibility: hidden;"></iframe>
+
+  <!-- حاوية الإشعارات العائمة -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- تحميل ملفات الجافاسكريبت بالترتيب المنظم -->
+  <script src="/js/db.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/products.js"></script>
+  <script src="/js/customer-products.js"></script>
+  <script src="/js/customers.js"></script>
+  <script src="/js/dashboard.js"></script>
+  <script src="/js/sales.js"></script>
+  <script src="/js/warehouses.js"></script>
+  <script src="/js/suppliers.js"></script>
+  <script src="/js/reports.js"></script>
+  <script src="/js/backup.js"></script>
+  <script src="/js/app.js"></script>
+
+</body>
+</html>
