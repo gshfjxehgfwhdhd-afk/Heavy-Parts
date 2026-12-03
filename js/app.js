@@ -31,6 +31,8 @@ const App = {
       Warehouses.init();
       Suppliers.init();
       Reports.init();
+      Treasuries.init();
+      Budget.init();
       Backup.init();
 
       // 4. ربط التنقل والقائمة الجانبية ومراقبة الاتصال
@@ -211,6 +213,18 @@ const App = {
         { label: 'حاسبة الأرباح والتقارير' },
       ]);
       await Reports.render();
+    } else if (viewName === 'treasuries') {
+      UI.setBreadcrumbs([
+        { label: 'الرئيسية', onclick: "App.navigateTo('dashboard')" },
+        { label: 'الخزائن والمحافظ المالية' },
+      ]);
+      await Treasuries.render();
+    } else if (viewName === 'budget') {
+      UI.setBreadcrumbs([
+        { label: 'الرئيسية', onclick: "App.navigateTo('dashboard')" },
+        { label: 'ميزانية المحل والأرباح' },
+      ]);
+      await Budget.render();
     } else if (viewName === 'backup') {
       UI.setBreadcrumbs([
         { label: 'الرئيسية', onclick: "App.navigateTo('dashboard')" },

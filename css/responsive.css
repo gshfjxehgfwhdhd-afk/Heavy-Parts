@@ -250,7 +250,13 @@
   #customersSortSelect,
   #inventoryWarehouseFilter,
   #reportMonthInput,
-  #saleNotes {
+  #saleNotes,
+  #treasurySearchInput,
+  #treasuryDateFrom,
+  #treasuryDateTo,
+  #budgetDateFrom,
+  #budgetDateTo,
+  #budgetInvoicesSearchInput {
     width: 100% !important;
     min-width: 0 !important;
     max-width: 100% !important;
@@ -266,7 +272,13 @@
   .filter-tabs,
   #supDetailTabSwitcher,
   #supDetailTabSwitcher > div,
-  #supLedgerFilterChips {
+  #supLedgerFilterChips,
+  #treasuryAccountTabs,
+  #treasuryDatePresets,
+  #treasuryTypeTabs,
+  #budgetPeriodPresets,
+  #salesHistoryFilterTabs,
+  .sale-payment-methods-bar {
     width: 100%;
     display: flex;
     flex-wrap: wrap;
@@ -282,6 +294,15 @@
     padding: 8px 8px;
     font-size: 0.8rem;
     white-space: normal;
+  }
+
+  .sale-payment-methods-bar .sale-mode-btn {
+    flex: 1 1 calc(50% - 6px);
+  }
+
+  .treasury-audit-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 10px 12px;
   }
 
   /* Customer & Supplier Profile Banner */
@@ -328,6 +349,7 @@
   }
 
   .product-row-item,
+  .product-row-item.product-row-with-cost,
   .purchase-item-row {
     grid-template-columns: 1fr;
     gap: 8px;

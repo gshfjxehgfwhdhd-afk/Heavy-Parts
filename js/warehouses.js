@@ -826,6 +826,9 @@ const Warehouses = {
 
       UI.closeModal('inventoryModal');
       await this.render();
+      if (typeof Budget !== 'undefined' && Auth.isManager()) {
+        await Budget.render();
+      }
     } finally {
       this._isSaving = false;
     }
@@ -845,6 +848,9 @@ const Warehouses = {
     await deleteInventoryItem(id);
     UI.showToast('تم حذف الصنف من المخزون', 'success');
     await this.render();
+    if (typeof Budget !== 'undefined' && Auth.isManager()) {
+      await Budget.render();
+    }
   },
 
   async openTransferModal(preselectedItemId = null) {

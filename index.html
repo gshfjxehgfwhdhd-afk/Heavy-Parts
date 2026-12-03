@@ -16,8 +16,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="css/style.css">
-  <link rel="stylesheet" href="css/responsive.css">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/responsive.css">
   <script>
     try {
       if (localStorage.getItem('truckparts_theme') === 'dark') {
@@ -136,6 +136,14 @@
         <a class="nav-item manager-only" data-view="suppliers" id="navSuppliers">
           <span class="nav-icon">📦</span>
           <span>الموردين وفواتير الشراء</span>
+        </a>
+        <a class="nav-item manager-only" data-view="treasuries" id="navTreasuries">
+          <span class="nav-icon">🏦</span>
+          <span>الخزائن والمحافظ</span>
+        </a>
+        <a class="nav-item manager-only" data-view="budget" id="navBudget">
+          <span class="nav-icon">💼</span>
+          <span>ميزانية المحل والأرباح</span>
         </a>
         <a class="nav-item manager-only" data-view="reports" id="navReports">
           <span class="nav-icon">📈</span>
@@ -266,6 +274,38 @@
             </div>
           </div>
 
+          <!-- ملخص أرصدة الخزائن والمحافظ الإلكترونية (للمدير فقط) -->
+          <div class="card manager-only" id="dashboardTreasuryStrip" style="margin-bottom: 24px;">
+            <div class="card-header">
+              <div class="card-title"><span>🏦</span><span>أرصدة الخزينة والمحافظ الإلكترونية (السيولة الحالية)</span></div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="Treasuries.openTransferModal()">🔄 تحويل داخلي</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="App.navigateTo('treasuries')">📄 سجل الخزائن</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="App.navigateTo('budget')">💼 الميزانية والأرباح</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 0;">
+                <div class="treasury-mini-box treasury-mini-cash" onclick="App.navigateTo('treasuries')">
+                  <div class="treasury-mini-label">💵 الخزنة الرئيسية (كاش)</div>
+                  <div class="treasury-mini-val tabular-num" id="dashTreasuryCash">0 ج.م</div>
+                </div>
+                <div class="treasury-mini-box treasury-mini-vfc" onclick="App.navigateTo('treasuries')">
+                  <div class="treasury-mini-label">📱 محفظة فودافون كاش</div>
+                  <div class="treasury-mini-val tabular-num" id="dashTreasuryVodafone">0 ج.م</div>
+                </div>
+                <div class="treasury-mini-box treasury-mini-ip" onclick="App.navigateTo('treasuries')">
+                  <div class="treasury-mini-label">⚡ حساب إنستا باي (InstaPay)</div>
+                  <div class="treasury-mini-val tabular-num" id="dashTreasuryInstapay">0 ج.م</div>
+                </div>
+                <div class="treasury-mini-box treasury-mini-total" onclick="App.navigateTo('treasuries')">
+                  <div class="treasury-mini-label">🏦 إجمالي السيولة الفعلية</div>
+                  <div class="treasury-mini-val tabular-num" id="dashTreasuryTotal">0 ج.م</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div id="dashboardProductAlertsSection" style="margin-bottom: 24px;"></div>
 
           <div class="dashboard-search-section">
@@ -296,11 +336,7 @@
           <div class="section-header">
             <div>
               <h2 class="section-title">🛒 شاشة البيع والشكك (بدون باركود)</h2>
-              <p class="section-subtitle">تسجيل مبيعات نقدية فورية أو إضافة أصناف لحساب شكك عميل مع الخصم التلقائي من المخزن</p>
-            </div>
-            <div style="display: flex; gap: 6px; background: #e2e8f0; padding: 4px; border-radius: var(--radius-md);">
-              <button type="button" class="sale-mode-btn active" data-mode="cash" onclick="Sales.setSaleMode('cash')">💵 بيع نقدي (كاش)</button>
-              <button type="button" class="sale-mode-btn" data-mode="shekek" onclick="Sales.setSaleMode('shekek')">📒 تسجيل على حساب شكك</button>
+              <p class="section-subtitle">تحديد طريقة الدفع بدقة: كاش، فودافون كاش، إنستا باي، آجل (شكك)، أو دفع جزء والباقي شكك</p>
             </div>
           </div>
 
@@ -310,6 +346,21 @@
             </div>
             <div class="card-body">
               <form id="quickSaleForm">
+                <!-- اختيار طريقة الدفع قبل إتمام الفاتورة -->
+                <div class="form-group" style="margin-bottom: 18px;">
+                  <label class="form-label" style="margin-bottom: 8px;"><span class="required">*</span> طريقة الدفع وتوجيه المبلغ:</label>
+                  <div class="sale-payment-methods-bar" id="salePaymentMethodsBar">
+                    <button type="button" class="sale-mode-btn active" data-mode="cash" onclick="Sales.setSaleMode('cash')">💵 كاش (خزنة)</button>
+                    <button type="button" class="sale-mode-btn" data-mode="vodafone_cash" onclick="Sales.setSaleMode('vodafone_cash')">📱 فودافون كاش</button>
+                    <button type="button" class="sale-mode-btn" data-mode="instapay" onclick="Sales.setSaleMode('instapay')">⚡ إنستا باي</button>
+                    <button type="button" class="sale-mode-btn" data-mode="shekek" onclick="Sales.setSaleMode('shekek')">📒 آجل / شكك</button>
+                    <button type="button" class="sale-mode-btn" data-mode="partial" onclick="Sales.setSaleMode('partial')">🔀 دفع جزء + شكك</button>
+                  </div>
+                  <div id="saleShekekNotice" class="sale-mode-notice" style="display: none; margin-top: 10px;">
+                    ℹ️ مبيعات الآجل (الشكك) لا تُضاف إلى رصيد الخزنة أو المحافظ عند البيع؛ بل تُسجل كمديونية على العميل ولا تدخل أي خزنة إلا عند سداد دفعة.
+                  </div>
+                </div>
+
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 18px;">
                   <div class="form-group" style="margin-bottom: 0;">
                     <label class="form-label" for="saleWarehouseId">الصرف من مخزن:</label>
@@ -332,6 +383,31 @@
                   </div>
                 </div>
 
+                <!-- لوحة الدفع الجزئي + الباقي شكك -->
+                <div id="salePartialPaymentPanel" class="sale-partial-panel" style="display: none;">
+                  <div style="font-weight: 800; color: var(--primary); margin-bottom: 10px; font-size: 0.94rem;">
+                    🔀 تفاصيل الدفع الجزئي (الجزء المدفوع يدخل الخزنة المحددة والباقي يُرحّل لحساب الشكك)
+                  </div>
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: end;">
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label class="form-label" for="salePartialTreasuryId"><span class="required">*</span> جهة استلام الجزء المدفوع:</label>
+                      <select id="salePartialTreasuryId" class="form-control">
+                        <option value="cash">💵 الخزنة الرئيسية (كاش)</option>
+                        <option value="vodafone_cash">📱 محفظة فودافون كاش</option>
+                        <option value="instapay">⚡ حساب إنستا باي (InstaPay)</option>
+                      </select>
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                      <label class="form-label" for="salePartialPaidAmount"><span class="required">*</span> المبلغ المدفوع الآن (ج.م):</label>
+                      <input type="number" id="salePartialPaidAmount" class="form-control tabular-num" min="0.1" step="any" placeholder="مثال: 1000" oninput="Sales.updateTotalsUI()">
+                    </div>
+                    <div class="sale-partial-remainder-box">
+                      <div style="font-size: 0.78rem; color: var(--text-muted); font-weight: 700;">المتبقي المُرحّل للشكك:</div>
+                      <div class="tabular-num" id="salePartialRemainingShekek" style="font-size: 1.25rem; font-weight: 900; color: var(--danger);">0 ج.م</div>
+                    </div>
+                  </div>
+                </div>
+
                 <div class="order-products-builder">
                   <div class="products-builder-header">
                     <strong style="font-size: 0.95rem;">🔧 الأصناف المباعة</strong>
@@ -349,7 +425,7 @@
                     <label class="form-label" for="saleNotes">ملاحظات (اختياري):</label>
                     <input type="text" id="saleNotes" class="form-control" placeholder="ملاحظات الفاتورة...">
                   </div>
-                  <button type="submit" id="saleSubmitBtn" class="btn btn-success btn-lg">✓ تسجيل فاتورة البيع النقدي</button>
+                  <button type="submit" id="saleSubmitBtn" class="btn btn-success btn-lg">✓ إتمام البيع وإضافة المبلغ للخزنة الرئيسية</button>
                 </div>
               </form>
             </div>
@@ -357,7 +433,12 @@
 
           <div class="card">
             <div class="card-header">
-              <div class="card-title"><span>📜</span><span>سجل فواتير البيع النقدي (الكاش)</span></div>
+              <div class="card-title"><span>📜</span><span>سجل فواتير المبيعات المباشرة والدفع الجزئي</span></div>
+              <div id="salesHistoryFilterTabs" style="display: flex; gap: 6px; background: #f1f5f9; padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-light); flex-wrap: wrap;">
+                <button type="button" class="filter-chip active" data-filter="active" onclick="Sales.setHistoryFilter('active')">الشاشة الرئيسية</button>
+                <button type="button" class="filter-chip" data-filter="archived" onclick="Sales.setHistoryFilter('archived')">الأرشيف</button>
+                <button type="button" class="filter-chip" data-filter="all" onclick="Sales.setHistoryFilter('all')">الكل</button>
+              </div>
             </div>
             <div class="card-body" style="padding: 0;">
               <div class="table-responsive">
@@ -368,6 +449,7 @@
                       <th>رقم الفاتورة</th>
                       <th>العميل</th>
                       <th>المخزن والأصناف</th>
+                      <th>طريقة الدفع / الخزنة</th>
                       <th>التاريخ</th>
                       <th>الإجمالي</th>
                       <th style="width: 170px;">الإجراء</th>
@@ -485,14 +567,22 @@
             </div>
             <div class="card-body" style="padding: 18px;">
               <form id="directCustomerPaymentForm" onsubmit="event.preventDefault(); CustomerProducts.handleDirectPaymentSubmit();">
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; align-items: flex-end;">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; align-items: flex-end;">
                   <div class="form-group" style="margin-bottom: 0;">
-                    <label class="form-label" for="directPayAmount" style="color: #065f46;"><span class="required">*</span> المبلغ المسدد نقدًا (ج.م):</label>
+                    <label class="form-label" for="directPayAmount" style="color: #065f46;"><span class="required">*</span> المبلغ المسدد (ج.م):</label>
                     <input type="number" id="directPayAmount" class="form-control" placeholder="مثال: 3000" min="0.1" step="any" required style="font-size: 1.15rem; font-weight: 800; color: #059669; border-color: #10b981;">
                   </div>
                   <div class="form-group" style="margin-bottom: 0;">
-                    <label class="form-label" for="directPayNotes">البيان / طريقة الدفع:</label>
-                    <input type="text" id="directPayNotes" class="form-control" list="paymentMethodsList" value="سداد دفعة نقدية من الحساب">
+                    <label class="form-label" for="directPayTreasuryId" style="color: #065f46;"><span class="required">*</span> استلام في (الخزنة / المحفظة):</label>
+                    <select id="directPayTreasuryId" class="form-control" required>
+                      <option value="cash">💵 الخزنة الرئيسية (كاش)</option>
+                      <option value="vodafone_cash">📱 محفظة فودافون كاش</option>
+                      <option value="instapay">⚡ حساب إنستا باي (InstaPay)</option>
+                    </select>
+                  </div>
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="directPayNotes">البيان / ملاحظة:</label>
+                    <input type="text" id="directPayNotes" class="form-control" list="paymentMethodsList" value="سداد دفعة من حساب الشكك">
                   </div>
                   <div class="form-group" style="margin-bottom: 0;">
                     <label class="form-label" for="directPayDate"><span class="required">*</span> تاريخ السداد:</label>
@@ -695,10 +785,18 @@
             </div>
             <div class="card-body" style="padding: 18px;">
               <form id="directSupplierPaymentForm" onsubmit="event.preventDefault(); Suppliers.handleDirectSupplierPayment();">
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; align-items: flex-end;">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; align-items: flex-end;">
                   <div class="form-group" style="margin-bottom: 0;">
                     <label class="form-label" for="directSupPayAmount" style="color: #065f46;"><span class="required">*</span> المبلغ المدفوع للمورد (ج.م):</label>
                     <input type="number" id="directSupPayAmount" class="form-control tabular-num" placeholder="مثال: 5000" min="0.1" step="any" required style="font-size: 1.15rem; font-weight: 800; color: #059669; border-color: #10b981;">
+                  </div>
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="directSupPayTreasuryId" style="color: #065f46;">الدفع من (الخزنة / المحفظة):</label>
+                    <select id="directSupPayTreasuryId" class="form-control">
+                      <option value="cash">💵 الخزنة الرئيسية (كاش)</option>
+                      <option value="vodafone_cash">📱 محفظة فودافون كاش</option>
+                      <option value="instapay">⚡ حساب إنستا باي (InstaPay)</option>
+                    </select>
                   </div>
                   <div class="form-group" style="margin-bottom: 0;">
                     <label class="form-label" for="directSupPayNotes">البيان / طريقة السداد:</label>
@@ -784,6 +882,328 @@
                     </tr>
                   </thead>
                   <tbody id="supDetailItemSalesBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             6c. شاشة الخزائن والمحافظ الإلكترونية وسجل الحركات (Treasuries View - للمدير فقط)
+             ================================================================ -->
+        <section class="view-section manager-only" id="view-treasuries">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">🏦 الخزائن والمحافظ الإلكترونية</h2>
+              <p class="section-subtitle">أرصدة الخزنة الرئيسية وفودافون كاش وإنستا باي، التحويل الداخلي، وكشف الحساب التفصيلي للجرد اليومي</p>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-primary" onclick="Treasuries.openTransferModal()">🔄 تحويل داخلي بين الحسابات</button>
+              <button type="button" class="btn btn-secondary" onclick="Treasuries.openAdjustmentModal()">➕ إيداع / رصيد افتتاحي</button>
+              <button type="button" class="btn btn-secondary" onclick="Treasuries.downloadTreasuryStatementHtml()">📥 تنزيل كشف الخزائن</button>
+              <button type="button" class="btn btn-secondary" onclick="Treasuries.downloadTreasuryStatementExcel()">📊 Excel</button>
+              <button type="button" class="btn btn-success" onclick="Treasuries.shareTreasuryWhatsApp()">💬 واتساب</button>
+            </div>
+          </div>
+
+          <!-- بطاقات الأرصدة المنفصلة الثلاث + إجمالي السيولة -->
+          <div class="stats-grid" id="treasuryBalancesGrid" style="grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-bottom: 20px;"></div>
+
+          <!-- فلاتر الجرد اليومي وكشف حساب الخزنة -->
+          <div class="card" style="margin-bottom: 20px;">
+            <div class="card-body" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
+              <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
+                <div id="treasuryAccountTabs" style="display: flex; gap: 6px; background: #f1f5f9; padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-light); flex-wrap: wrap;">
+                  <button type="button" class="filter-chip active" data-account="all" onclick="Treasuries.setAccountFilter('all')">🏦 الكل (3 حسابات)</button>
+                  <button type="button" class="filter-chip" data-account="cash" onclick="Treasuries.setAccountFilter('cash')">💵 الخزنة الرئيسية</button>
+                  <button type="button" class="filter-chip" data-account="vodafone_cash" onclick="Treasuries.setAccountFilter('vodafone_cash')">📱 فودافون كاش</button>
+                  <button type="button" class="filter-chip" data-account="instapay" onclick="Treasuries.setAccountFilter('instapay')">⚡ إنستا باي</button>
+                </div>
+
+                <div id="treasuryDatePresets" style="display: flex; gap: 6px; background: #f1f5f9; padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-light); flex-wrap: wrap;">
+                  <button type="button" class="filter-chip" data-preset="today" onclick="Treasuries.setDatePreset('today')">📅 اليوم (جرد يومي)</button>
+                  <button type="button" class="filter-chip" data-preset="month" onclick="Treasuries.setDatePreset('month')">🗓️ الشهر الحالي</button>
+                  <button type="button" class="filter-chip active" data-preset="all" onclick="Treasuries.setDatePreset('all')">📋 الكل</button>
+                </div>
+              </div>
+
+              <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
+                <div id="treasuryTypeTabs" style="display: flex; gap: 6px; flex-wrap: wrap;">
+                  <button type="button" class="filter-chip active" data-type="all" onclick="Treasuries.setTypeFilter('all')" style="border: 1px solid var(--border-light);">كل الحركات</button>
+                  <button type="button" class="filter-chip" data-type="sales" onclick="Treasuries.setTypeFilter('sales')" style="border: 1px solid var(--border-light);">مبيعات</button>
+                  <button type="button" class="filter-chip" data-type="collections" onclick="Treasuries.setTypeFilter('collections')" style="border: 1px solid var(--border-light);">تحصيل شكك</button>
+                  <button type="button" class="filter-chip" data-type="transfers" onclick="Treasuries.setTypeFilter('transfers')" style="border: 1px solid var(--border-light);">تحويلات داخلية</button>
+                  <button type="button" class="filter-chip" data-type="expenses_suppliers" onclick="Treasuries.setTypeFilter('expenses_suppliers')" style="border: 1px solid var(--border-light);">مصروفات وموردين</button>
+                  <button type="button" class="filter-chip" data-type="manual" onclick="Treasuries.setTypeFilter('manual')" style="border: 1px solid var(--border-light);">افتتاحي / تسوية</button>
+                </div>
+
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                  <input type="date" id="treasuryDateFrom" class="form-control" style="width: auto; padding: 6px 10px; font-size: 0.84rem;" title="من تاريخ">
+                  <input type="date" id="treasuryDateTo" class="form-control" style="width: auto; padding: 6px 10px; font-size: 0.84rem;" title="إلى تاريخ">
+                  <input type="text" id="treasurySearchInput" class="form-control" style="width: 210px; padding: 6px 12px; font-size: 0.84rem;" placeholder="🔍 بحث في الحركات...">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- شريط ملخص الجرد للخزنة / الفترة المختارة -->
+          <div id="treasuryAuditSummary" class="treasury-audit-strip"></div>
+
+          <!-- جدول سجل حركات الخزائن التفصيلي -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title"><span>📜</span><span>سجل حركات الخزائن وكشف الحساب التفصيلي</span></div>
+            </div>
+            <div class="card-body" style="padding: 0;">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 45px;">#</th>
+                      <th>التاريخ</th>
+                      <th>الخزنة / المحفظة</th>
+                      <th>نوع الحركة</th>
+                      <th>البيان والطرف</th>
+                      <th>الوارد (+)</th>
+                      <th>المنصرف (-)</th>
+                      <th>الرصيد بعد الحركة</th>
+                      <th style="width: 90px;">الإجراء</th>
+                    </tr>
+                  </thead>
+                  <tbody id="treasuryLedgerBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             6d. شاشة ميزانية المحل والأرباح (Store Budget & Profit Dashboard - للمدير فقط)
+             ================================================================ -->
+        <section class="view-section manager-only" id="view-budget">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">💼 ميزانية المحل والأرباح</h2>
+              <p class="section-subtitle">المركز المالي الفعلي (رأس مال المحل)، تكلفة البضاعة المباعة وقت البيع، وصافي الربح بعد المصروفات</p>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-primary" onclick="Budget.downloadBudgetReportHtml()">📥 تنزيل تقرير الميزانية</button>
+              <button type="button" class="btn btn-secondary" onclick="Budget.downloadBudgetReportExcel()">📊 Excel</button>
+              <button type="button" class="btn btn-success" onclick="Budget.shareBudgetWhatsApp()">💬 واتساب</button>
+            </div>
+          </div>
+
+          <!-- 1. ميزانية المحل والمركز المالي (إجمالي رأس المال الحالي) -->
+          <div class="card" style="margin-bottom: 22px;">
+            <div class="card-header">
+              <div class="card-title"><span>🏛️</span><span>ميزانية المحل والمركز المالي (إجمالي رأس المال الحالي)</span></div>
+              <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-muted);">لحظة بلحظة: المخزون + السيولة + الشكك</span>
+            </div>
+            <div class="card-body">
+              <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(225px, 1fr)); gap: 14px; margin-bottom: 14px;">
+                <div class="stat-card stat-slate">
+                  <div class="stat-card-header">
+                    <span class="stat-card-title">1. قيمة البضاعة في المخزن</span>
+                    <span class="stat-card-icon">📦</span>
+                  </div>
+                  <div class="stat-card-value tabular-num" id="budgetInventoryCostValue" style="font-size: 1.65rem;">0 ج.م</div>
+                  <div class="stat-card-footer">
+                    <span id="budgetInventorySub">الكمية المتاحة × سعر الشراء</span>
+                  </div>
+                </div>
+
+                <div class="stat-card stat-emerald">
+                  <div class="stat-card-header">
+                    <span class="stat-card-title">2. إجمالي السيولة المتاحة</span>
+                    <span class="stat-card-icon">🏦</span>
+                  </div>
+                  <div class="stat-card-value tabular-num" id="budgetTotalLiquidity" style="color: var(--success); font-size: 1.65rem;">0 ج.م</div>
+                  <div class="stat-card-footer">
+                    <span id="budgetLiquiditySub">الخزنة الرئيسية · فودافون كاش · إنستا باي</span>
+                  </div>
+                </div>
+
+                <div class="stat-card stat-amber">
+                  <div class="stat-card-header">
+                    <span class="stat-card-title">3. إجمالي فلوس السوق (الشكك)</span>
+                    <span class="stat-card-icon">📒</span>
+                  </div>
+                  <div class="stat-card-value tabular-num" id="budgetMarketReceivables" style="color: #b45309; font-size: 1.65rem;">0 ج.م</div>
+                  <div class="stat-card-footer">
+                    <span id="budgetMarketReceivablesSub">مستحق عند العملاء</span>
+                  </div>
+                </div>
+
+                <div class="stat-card stat-primary budget-capital-anchor">
+                  <div class="stat-card-header">
+                    <span class="stat-card-title">4. إجمالي رأس مال المحل الحالي</span>
+                    <span class="stat-card-icon">💎</span>
+                  </div>
+                  <div class="stat-card-value tabular-num" id="budgetTotalCapital" style="color: var(--primary); font-size: 1.75rem;">0 ج.م</div>
+                  <div class="stat-card-footer">
+                    <span id="budgetCapitalFormulaLine">البضاعة + السيولة + الشكك</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="budget-audit-note" id="budgetCapitalAuditNote"></div>
+            </div>
+          </div>
+
+          <!-- 2. فلتر الفترة الزمنية وحساب الأرباح -->
+          <div class="card" style="margin-bottom: 18px;">
+            <div class="card-body" style="padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;">
+              <div style="display: flex; flex-direction: column; gap: 6px;">
+                <div id="budgetPeriodPresets" style="display: flex; gap: 6px; background: #f1f5f9; padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-light); flex-wrap: wrap;">
+                  <button type="button" class="filter-chip" data-preset="today" onclick="Budget.setPeriodPreset('today')">📅 اليوم</button>
+                  <button type="button" class="filter-chip" data-preset="week" onclick="Budget.setPeriodPreset('week')">📆 هذا الأسبوع</button>
+                  <button type="button" class="filter-chip active" data-preset="month" onclick="Budget.setPeriodPreset('month')">🗓️ هذا الشهر</button>
+                  <button type="button" class="filter-chip" data-preset="all" onclick="Budget.setPeriodPreset('all')">📋 كافة الفترات</button>
+                  <button type="button" class="filter-chip" data-preset="custom" onclick="document.getElementById('budgetDateFrom').focus()">🎯 مخصص</button>
+                </div>
+                <div id="budgetActivePeriodLabel" style="font-size: 0.82rem; font-weight: 700; color: var(--text-muted);"></div>
+              </div>
+
+              <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                <label for="budgetDateFrom" style="font-size: 0.82rem; font-weight: 700; color: var(--text-secondary);">من:</label>
+                <input type="date" id="budgetDateFrom" class="form-control" style="width: auto; padding: 6px 10px; font-size: 0.85rem;">
+                <label for="budgetDateTo" style="font-size: 0.82rem; font-weight: 700; color: var(--text-secondary);">إلى:</label>
+                <input type="date" id="budgetDateTo" class="form-control" style="width: auto; padding: 6px 10px; font-size: 0.85rem;">
+              </div>
+            </div>
+          </div>
+
+          <!-- معادلة الأرباح المحاسبية المباشرة -->
+          <div class="profit-formula-card">
+            <div class="profit-formula-title">معادلة صافي الربح المحاسبي: (إجمالي المبيعات − تكلفة البضاعة المباعة = مجمل الربح) − إجمالي المصروفات = صافي الربح النهائي</div>
+            <div class="profit-formula-eq" id="budgetProfitFormulaDisplay"></div>
+            <div id="budgetIntegrityAuditBar" class="budget-integrity-line"></div>
+          </div>
+
+          <!-- بطاقات الأرباح الخمس -->
+          <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 22px;">
+            <div class="stat-card stat-primary">
+              <div class="stat-card-header"><span class="stat-card-title">إجمالي المبيعات</span><span class="stat-card-icon">🛒</span></div>
+              <div class="stat-card-value tabular-num" id="budgetTotalSales">0 ج.م</div>
+              <div class="stat-card-footer"><span id="budgetSalesSub">كاش ومحافظ · شكك</span></div>
+            </div>
+            <div class="stat-card stat-slate">
+              <div class="stat-card-header"><span class="stat-card-title">تكلفة البضاعة المباعة (COGS)</span><span class="stat-card-icon">🧾</span></div>
+              <div class="stat-card-value tabular-num" id="budgetTotalCogs" style="color: var(--danger);">0 ج.م</div>
+              <div class="stat-card-footer"><span id="budgetCogsSub">بسعر الشراء المسجل وقت البيع</span></div>
+            </div>
+            <div class="stat-card stat-emerald">
+              <div class="stat-card-header"><span class="stat-card-title">مجمل الربح (Gross Profit)</span><span class="stat-card-icon">📊</span></div>
+              <div class="stat-card-value tabular-num" id="budgetGrossProfit">0 ج.م</div>
+              <div class="stat-card-footer"><span id="budgetGrossSub">المبيعات − تكلفة البضاعة</span></div>
+            </div>
+            <div class="stat-card stat-amber">
+              <div class="stat-card-header"><span class="stat-card-title">إجمالي المصروفات</span><span class="stat-card-icon">💸</span></div>
+              <div class="stat-card-value tabular-num" id="budgetTotalExpenses" style="color: var(--danger);">0 ج.م</div>
+              <div class="stat-card-footer"><span id="budgetExpensesSub">إيجار، كهرباء، رواتب، أكياس...</span></div>
+            </div>
+            <div class="stat-card stat-emerald">
+              <div class="stat-card-header"><span class="stat-card-title">صافي الربح النهائي (Net Profit)</span><span class="stat-card-icon">💰</span></div>
+              <div class="stat-card-value tabular-num" id="budgetNetProfit" style="font-size: 1.75rem;">0 ج.م</div>
+              <div class="stat-card-footer"><span id="budgetNetSub">مجمل الربح − المصروفات</span></div>
+            </div>
+          </div>
+
+          <!-- 3. تسجيل مصروفات المحل اليومية السريع + سجل المصروفات -->
+          <div class="card" style="margin-bottom: 22px;">
+            <div class="card-header">
+              <div class="card-title"><span>💸</span><span>تسجيل مصروفات المحل اليومية (مع الخصم من الخزنة أو المحفظة)</span></div>
+            </div>
+            <div class="card-body">
+              <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px;">
+                <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-muted);">اختيار سريع:</span>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="Budget.setQuickExpenseCategory('إيجار', 'إيجار المحل')">🏠 إيجار</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="Budget.setQuickExpenseCategory('كهرباء', 'فاتورة كهرباء المحل')">⚡ كهرباء</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="Budget.setQuickExpenseCategory('رواتب', 'رواتب عمالة ومساعدين')">👥 رواتب</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="Budget.setQuickExpenseCategory('أكياس ومستلزمات', 'أكياس ومستلزمات تغليف')">🛍️ أكياس</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="Budget.setQuickExpenseCategory('نقل ومشال', 'مصاريف نقل ومشال')">🚚 نقل</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="Budget.setQuickExpenseCategory('ضيافة وصيانة', 'شاي وضيافة وصيانة')">☕ ضيافة</button>
+              </div>
+
+              <form id="budgetExpenseForm">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; align-items: end;">
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="budgetExpTitle"><span class="required">*</span> بيان المصروف:</label>
+                    <input type="text" id="budgetExpTitle" class="form-control" placeholder="مثال: فاتورة كهرباء / إيجار / أكياس" required>
+                  </div>
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="budgetExpCategory">البند / التصنيف:</label>
+                    <input type="text" id="budgetExpCategory" class="form-control" placeholder="إيجار / كهرباء / رواتب / أكياس" value="مصروفات يومية">
+                  </div>
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="budgetExpAmount"><span class="required">*</span> المبلغ (ج.م):</label>
+                    <input type="number" id="budgetExpAmount" class="form-control tabular-num" min="0.1" step="any" placeholder="مثال: 500" required>
+                  </div>
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="budgetExpTreasuryId"><span class="required">*</span> خرج من (الخزنة / المحفظة):</label>
+                    <select id="budgetExpTreasuryId" class="form-control" required>
+                      <option value="cash">💵 الخزنة الرئيسية (كاش)</option>
+                      <option value="vodafone_cash">📱 محفظة فودافون كاش</option>
+                      <option value="instapay">⚡ حساب إنستا باي (InstaPay)</option>
+                    </select>
+                  </div>
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label" for="budgetExpDate"><span class="required">*</span> التاريخ:</label>
+                    <input type="date" id="budgetExpDate" class="form-control" required>
+                  </div>
+                  <div class="form-group" style="margin-bottom: 0;">
+                    <button type="submit" id="budgetExpSubmitBtn" class="btn btn-danger-solid" style="width: 100%;">➖ خصم وتسجيل المصروف</button>
+                  </div>
+                </div>
+              </form>
+
+              <div id="budgetExpensesBreakdownStrip" style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border-medium); font-size: 0.85rem; line-height: 1.8;"></div>
+            </div>
+
+            <div class="card-body" style="padding: 0; border-top: 1px solid var(--border-light);">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 45px;">#</th>
+                      <th>بيان المصروف</th>
+                      <th>البند</th>
+                      <th>الخزنة / المحفظة</th>
+                      <th>التاريخ</th>
+                      <th>القيمة</th>
+                      <th style="width: 75px;">حذف</th>
+                    </tr>
+                  </thead>
+                  <tbody id="budgetExpensesTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. تدقيق ربحية الفواتير (بسعر التكلفة المحفوظ وقت البيع - شامل الأرشيف) -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title"><span>🧾</span><span>تدقيق أرباح الفواتير (بتكلفة الشراء المحفوظة وقت البيع)</span></div>
+                <div id="budgetProfitInvoicesCount" style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">0 فاتورة</div>
+              </div>
+              <input type="text" id="budgetInvoicesSearchInput" class="form-control" style="max-width: 260px; padding: 6px 12px; font-size: 0.85rem;" placeholder="🔍 بحث برقم الفاتورة أو العميل أو الصنف...">
+            </div>
+            <div class="card-body" style="padding: 0;">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 45px;">#</th>
+                      <th>المرجع والحالة</th>
+                      <th>العميل والأصناف</th>
+                      <th>التاريخ</th>
+                      <th>قيمة البيع</th>
+                      <th>التكلفة وقت البيع</th>
+                      <th>ربح الفاتورة</th>
+                    </tr>
+                  </thead>
+                  <tbody id="budgetProfitInvoicesBody"></tbody>
                 </table>
               </div>
             </div>
@@ -1247,18 +1667,26 @@
   <div class="modal-backdrop" id="addPaymentModal">
     <div class="modal-dialog">
       <div class="modal-header" style="background: linear-gradient(135deg, #059669 0%, #047857 100%);">
-        <h3 class="modal-title" style="color: #ffffff;"><span>💵</span><span>تسجيل دفعة مسددة / سداد نقدي</span></h3>
+        <h3 class="modal-title" style="color: #ffffff;"><span>💵</span><span>تسجيل دفعة مسددة / تحصيل شكك</span></h3>
         <button class="modal-close-btn" style="color: #ffffff;" onclick="UI.closeModal('addPaymentModal')">✕</button>
       </div>
       <form id="addPaymentForm">
         <div class="modal-body">
           <div class="form-group">
-            <label class="form-label" for="paymentAmount"><span class="required">*</span> المبلغ المسدد نقدًا (جنيه):</label>
+            <label class="form-label" for="paymentAmount"><span class="required">*</span> المبلغ المسدد (جنيه):</label>
             <input type="number" id="paymentAmount" class="form-control" placeholder="مثال: 5000" min="0.1" step="any" required style="font-size: 1.2rem; font-weight: 800; color: #059669;">
           </div>
           <div class="form-group">
-            <label class="form-label" for="paymentNotes">البيان / طريقة السداد:</label>
-            <input type="text" id="paymentNotes" class="form-control" list="paymentMethodsList" value="سداد دفعة نقدية من الحساب">
+            <label class="form-label" for="paymentTreasuryId"><span class="required">*</span> استلام المبلغ في (الخزنة / المحفظة):</label>
+            <select id="paymentTreasuryId" class="form-control" required>
+              <option value="cash">💵 الخزنة الرئيسية (كاش)</option>
+              <option value="vodafone_cash">📱 محفظة فودافون كاش</option>
+              <option value="instapay">⚡ حساب إنستا باي (InstaPay)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="paymentNotes">البيان / ملاحظة السداد:</label>
+            <input type="text" id="paymentNotes" class="form-control" list="paymentMethodsList" value="سداد دفعة من حساب الشكك">
           </div>
           <div class="form-group">
             <label class="form-label" for="paymentDate"><span class="required">*</span> تاريخ السداد:</label>
@@ -1267,7 +1695,7 @@
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="UI.closeModal('addPaymentModal')">إلغاء</button>
-          <button type="submit" class="btn btn-success" id="savePaymentBtn">✓ تأكيد خصم المبلغ</button>
+          <button type="submit" class="btn btn-success" id="savePaymentBtn">✓ تأكيد خصم المبلغ وإيداعه بالخزنة</button>
         </div>
       </form>
     </div>
@@ -1535,6 +1963,14 @@
               <input type="number" id="purPaidAmount" class="form-control" min="0" step="any" value="0">
             </div>
             <div class="form-group">
+              <label class="form-label" for="purTreasuryId">الدفع من (الخزنة / المحفظة):</label>
+              <select id="purTreasuryId" class="form-control">
+                <option value="cash">💵 الخزنة الرئيسية (كاش)</option>
+                <option value="vodafone_cash">📱 محفظة فودافون كاش</option>
+                <option value="instapay">⚡ حساب إنستا باي (InstaPay)</option>
+              </select>
+            </div>
+            <div class="form-group">
               <label class="form-label" for="purNotes">ملاحظات الفاتورة:</label>
               <input type="text" id="purNotes" class="form-control" placeholder="اختياري">
             </div>
@@ -1572,6 +2008,14 @@
           <div class="form-group">
             <label class="form-label" for="supPayAmount"><span class="required">*</span> المبلغ المدفوع للمورد (ج.م):</label>
             <input type="number" id="supPayAmount" class="form-control" min="0.1" step="any" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="supPayTreasuryId">الصرف من (الخزنة / المحفظة):</label>
+            <select id="supPayTreasuryId" class="form-control">
+              <option value="cash">💵 الخزنة الرئيسية (كاش)</option>
+              <option value="vodafone_cash">📱 محفظة فودافون كاش</option>
+              <option value="instapay">⚡ حساب إنستا باي (InstaPay)</option>
+            </select>
           </div>
           <div class="form-group">
             <label class="form-label" for="supPayDate">التاريخ:</label>
@@ -1628,8 +2072,16 @@
 
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label" for="supSalePaidAmount">المبلغ المستلم نقداً من المورد الآن (إن وجد):</label>
+              <label class="form-label" for="supSalePaidAmount">المبلغ المستلم من المورد الآن (إن وجد):</label>
               <input type="number" id="supSalePaidAmount" class="form-control tabular-num" min="0" step="any" value="0">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="supSaleTreasuryId">إيداع المبلغ المستلم في:</label>
+              <select id="supSaleTreasuryId" class="form-control">
+                <option value="cash">💵 الخزنة الرئيسية (كاش)</option>
+                <option value="vodafone_cash">📱 محفظة فودافون كاش</option>
+                <option value="instapay">⚡ حساب إنستا باي (InstaPay)</option>
+              </select>
             </div>
             <div class="form-group">
               <label class="form-label" for="supSaleNotes">ملاحظات / سبب البيع أو المرتجع:</label>
@@ -1712,6 +2164,14 @@
               <input type="number" id="finAmount" class="form-control" min="0.1" step="any" required>
             </div>
             <div class="form-group">
+              <label class="form-label" for="finTreasuryId">الخزنة / المحفظة:</label>
+              <select id="finTreasuryId" class="form-control">
+                <option value="cash">💵 الخزنة الرئيسية (كاش)</option>
+                <option value="vodafone_cash">📱 محفظة فودافون كاش</option>
+                <option value="instapay">⚡ حساب إنستا باي (InstaPay)</option>
+              </select>
+            </div>
+            <div class="form-group">
               <label class="form-label" for="finDate">التاريخ:</label>
               <input type="date" id="finDate" class="form-control" required>
             </div>
@@ -1728,6 +2188,106 @@
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="UI.closeModal('financialEntryModal')">إلغاء</button>
           <button type="submit" class="btn btn-primary">حفظ القيد المالي</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 11b. مودال تحويل داخلي بين الخزائن والمحافظ -->
+  <div class="modal-backdrop" id="internalTransferModal">
+    <div class="modal-dialog" style="max-width: 540px;">
+      <div class="modal-header">
+        <h3 class="modal-title"><span>🔄</span><span>تحويل داخلي بين الحسابات</span></h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('internalTransferModal')">✕</button>
+      </div>
+      <form id="internalTransferForm">
+        <div class="modal-body">
+          <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 14px;">
+            انقل السيولة من حساب لآخر (مثلاً سحب من فودافون كاش وإيداع في الخزنة الرئيسية) دون التأثير على تقارير الأرباح والمبيعات.
+          </p>
+          <div class="form-group">
+            <label class="form-label" for="trFromTreasuryId"><span class="required">*</span> من حساب (المُحوِّل):</label>
+            <select id="trFromTreasuryId" class="form-control" required></select>
+          </div>
+          <div style="display: flex; justify-content: center; margin: -4px 0 10px;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="Treasuries.swapTransferAccounts()">⇄ تبديل الحسابين</button>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="trToTreasuryId"><span class="required">*</span> إلى حساب (المُستلِم):</label>
+            <select id="trToTreasuryId" class="form-control" required></select>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="trAmount"><span class="required">*</span> المبلغ المحوّل (ج.م):</label>
+              <input type="number" id="trAmount" class="form-control tabular-num" min="0.1" step="any" placeholder="مثال: 2000" required style="font-weight: 800; font-size: 1.1rem;">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="trDate"><span class="required">*</span> تاريخ التحويل:</label>
+              <input type="date" id="trDate" class="form-control" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="trNotes">ملاحظات التحويل:</label>
+            <input type="text" id="trNotes" class="form-control" placeholder="مثال: سحب من فودافون كاش للخزنة النقدية">
+          </div>
+          <div id="transferLivePreviewBox" style="background: #f8fafc; border: 1px solid var(--border-light); border-radius: var(--radius-md); padding: 12px; font-size: 0.86rem;"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="UI.closeModal('internalTransferModal')">إلغاء</button>
+          <button type="submit" class="btn btn-primary">✓ تنفيذ التحويل الداخلي</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 11c. مودال إيداع / رصيد افتتاحي / تسوية خزنة -->
+  <div class="modal-backdrop" id="treasuryAdjustmentModal">
+    <div class="modal-dialog" style="max-width: 500px;">
+      <div class="modal-header">
+        <h3 class="modal-title"><span>🏦</span><span>إيداع رصيد افتتاحي أو تسوية خزنة</span></h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('treasuryAdjustmentModal')">✕</button>
+      </div>
+      <form id="treasuryAdjustmentForm">
+        <div class="modal-body">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="adjTreasuryId"><span class="required">*</span> الخزنة / المحفظة:</label>
+              <select id="adjTreasuryId" class="form-control" required>
+                <option value="cash">💵 الخزنة الرئيسية (كاش)</option>
+                <option value="vodafone_cash">📱 محفظة فودافون كاش</option>
+                <option value="instapay">⚡ حساب إنستا باي (InstaPay)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="adjDirection"><span class="required">*</span> نوع الحركة:</label>
+              <select id="adjDirection" class="form-control" required>
+                <option value="in">➕ إيداع / رصيد افتتاحي</option>
+                <option value="out">➖ سحب شخصي / تسوية</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="adjAmount"><span class="required">*</span> المبلغ (ج.م):</label>
+              <input type="number" id="adjAmount" class="form-control tabular-num" min="0.1" step="any" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="adjDate"><span class="required">*</span> التاريخ:</label>
+              <input type="date" id="adjDate" class="form-control" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="adjTitle">البيان:</label>
+            <input type="text" id="adjTitle" class="form-control" placeholder="مثال: رصيد افتتاحي أول المدة">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="adjNotes">ملاحظات:</label>
+            <input type="text" id="adjNotes" class="form-control">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="UI.closeModal('treasuryAdjustmentModal')">إلغاء</button>
+          <button type="submit" class="btn btn-primary">✓ حفظ الحركة</button>
         </div>
       </form>
     </div>
@@ -1768,19 +2328,21 @@
   <div class="toast-container" id="toastContainer"></div>
 
   <!-- تحميل ملفات الجافاسكريبت بالترتيب المنظم -->
-  <script src="js/db.js"></script>
-  <script src="js/ui.js"></script>
-  <script src="js/auth.js"></script>
-  <script src="js/products.js"></script>
-  <script src="js/customer-products.js"></script>
-  <script src="js/customers.js"></script>
-  <script src="js/dashboard.js"></script>
-  <script src="js/sales.js"></script>
-  <script src="js/warehouses.js"></script>
-  <script src="js/suppliers.js"></script>
-  <script src="js/reports.js"></script>
-  <script src="js/backup.js"></script>
-  <script src="js/app.js"></script>
+  <script src="/js/db.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/products.js"></script>
+  <script src="/js/customer-products.js"></script>
+  <script src="/js/customers.js"></script>
+  <script src="/js/dashboard.js"></script>
+  <script src="/js/sales.js"></script>
+  <script src="/js/warehouses.js"></script>
+  <script src="/js/suppliers.js"></script>
+  <script src="/js/reports.js"></script>
+  <script src="/js/treasuries.js"></script>
+  <script src="/js/budget.js"></script>
+  <script src="/js/backup.js"></script>
+  <script src="/js/app.js"></script>
 
 </body>
 </html>

@@ -252,6 +252,8 @@ const Reports = {
     if (form) form.reset();
     document.getElementById('finEntryType').value = defaultType;
     document.getElementById('finDate').value = UI.getTodayDate();
+    const trEl = document.getElementById('finTreasuryId');
+    if (trEl) trEl.value = 'cash';
     UI.openModal('financialEntryModal');
   },
 
@@ -261,6 +263,8 @@ const Reports = {
     const title = (document.getElementById('finTitle').value || '').trim();
     const amount = UI.parseNumber(document.getElementById('finAmount').value);
     const category = (document.getElementById('finCategory').value || '').trim();
+    const treasuryEl = document.getElementById('finTreasuryId');
+    const treasuryId = normalizeTreasuryId(treasuryEl ? treasuryEl.value : 'cash');
     const date = document.getElementById('finDate').value || UI.getTodayDate();
     const notes = document.getElementById('finNotes').value;
 
@@ -271,13 +275,16 @@ const Reports = {
 
     this._isSaving = true;
     try {
-      await addFinancialEntry({ entryType, title, amount, category, date, notes });
+      await addFinancialEntry({ entryType, title, amount, category, date, notes, treasuryId });
       UI.closeModal('financialEntryModal');
       UI.showToast(
         entryType === 'revenue' ? 'تم تسجيل الإيراد الإضافي بنجاح' : 'تم تسجيل المصروف بنجاح',
         'success'
       );
       await this.render();
+      if (typeof Dashboard !== 'undefined') await Dashboard.render();
+      if (typeof Treasuries !== 'undefined') await Treasuries.render();
+      if (typeof Budget !== 'undefined') await Budget.render();
     } finally {
       this._isSaving = false;
     }
@@ -295,6 +302,9 @@ const Reports = {
     await deleteFinancialEntry(id);
     UI.showToast('تم حذف القيد المالي', 'success');
     await this.render();
+    if (typeof Dashboard !== 'undefined') await Dashboard.render();
+    if (typeof Treasuries !== 'undefined') await Treasuries.render();
+    if (typeof Budget !== 'undefined') await Budget.render();
   },
 
   async exportReportPDF() {

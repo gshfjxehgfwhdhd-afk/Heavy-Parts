@@ -7,7 +7,23 @@
  */
 
 const DB_NAME = 'TruckPartsDB';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
+
+const TREASURY_ACCOUNTS = [
+  { id: 'cash', name: 'الخزنة الرئيسية (كاش)', shortName: 'الخزنة الرئيسية', icon: '💵', color: '#059669' },
+  { id: 'vodafone_cash', name: 'محفظة فودافون كاش', shortName: 'فودافون كاش', icon: '📱', color: '#dc2626' },
+  { id: 'instapay', name: 'حساب إنستا باي (InstaPay)', shortName: 'إنستا باي', icon: '⚡', color: '#6366f1' },
+];
+
+function normalizeTreasuryId(id) {
+  if (id === 'vodafone_cash' || id === 'instapay' || id === 'cash') return id;
+  return 'cash';
+}
+
+function getTreasuryAccountMeta(id) {
+  const norm = normalizeTreasuryId(id);
+  return TREASURY_ACCOUNTS.find((t) => t.id === norm) || TREASURY_ACCOUNTS[0];
+}
 
 let dbInstance = null;
 
@@ -146,6 +162,18 @@ function openDatabase() {
       // 11. Store: Settings (إعدادات النظام وأرقام الـ PIN)
       if (!db.objectStoreNames.contains('settings')) {
         db.createObjectStore('settings', { keyPath: 'key' });
+      }
+
+      // 12. Store: TreasuryTransactions (حركات الخزائن النقدية والمحافظ الإلكترونية)
+      if (!db.objectStoreNames.contains('treasuryTransactions')) {
+        const trTxStore = db.createObjectStore('treasuryTransactions', {
+          keyPath: 'id',
+          autoIncrement: true,
+        });
+        trTxStore.createIndex('treasuryId', 'treasuryId', { unique: false });
+        trTxStore.createIndex('type', 'type', { unique: false });
+        trTxStore.createIndex('date', 'date', { unique: false });
+        trTxStore.createIndex('refKey', 'refKey', { unique: false });
       }
     };
   });
@@ -456,10 +484,15 @@ async function deleteCustomerCascade(customerId) {
   const db = await openDatabase();
 
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['customers', 'products', 'orders'], 'readwrite');
+    const hasTrStore = db.objectStoreNames.contains('treasuryTransactions');
+    const stores = hasTrStore
+      ? ['customers', 'products', 'orders', 'treasuryTransactions']
+      : ['customers', 'products', 'orders'];
+    const tx = db.transaction(stores, 'readwrite');
     const customerStore = tx.objectStore('customers');
     const productStore = tx.objectStore('products');
     const orderStore = tx.objectStore('orders');
+    const trStore = hasTrStore ? tx.objectStore('treasuryTransactions') : null;
 
     customerStore.delete(id);
 
@@ -468,7 +501,18 @@ async function deleteCustomerCascade(customerId) {
     prodCursorReq.onsuccess = (e) => {
       const cursor = e.target.result;
       if (cursor) {
+        const prodId = cursor.primaryKey;
         cursor.delete();
+        if (trStore && trStore.indexNames.contains('refKey')) {
+          const refCurReq = trStore.index('refKey').openCursor(IDBKeyRange.only(`products:${prodId}`));
+          refCurReq.onsuccess = (ev) => {
+            const refCur = ev.target.result;
+            if (refCur) {
+              refCur.delete();
+              refCur.continue();
+            }
+          };
+        }
         cursor.continue();
       }
     };
@@ -507,9 +551,16 @@ async function addProduct(product) {
   const warehouseId = product.warehouseId ? Number(product.warehouseId) : null;
   const date = product.date || getLocalTodayDate();
   const createdAt = product.createdAt || new Date().toISOString();
+  const isPayment = product.type === 'payment' || price < 0;
+  const treasuryId = isPayment ? normalizeTreasuryId(product.treasuryId) : null;
 
   return new Promise((resolve, reject) => {
-    const stores = (inventoryId && warehouseId && price >= 0) ? ['products', 'inventory'] : ['products'];
+    const stores = ['products'];
+    if (inventoryId && warehouseId && price >= 0) stores.push('inventory');
+    if (isPayment && Math.abs(price) > 0 && db.objectStoreNames.contains('treasuryTransactions')) {
+      stores.push('treasuryTransactions');
+    }
+
     const tx = db.transaction(stores, 'readwrite');
     const store = tx.objectStore('products');
 
@@ -524,6 +575,7 @@ async function addProduct(product) {
       inventoryId,
       warehouseId,
       type: product.type || (price < 0 ? 'payment' : 'item'),
+      treasuryId,
       date,
       createdAt,
     };
@@ -532,6 +584,26 @@ async function addProduct(product) {
     let insertedId = null;
     request.onsuccess = () => {
       insertedId = request.result;
+      if (isPayment && Math.abs(price) > 0 && stores.includes('treasuryTransactions')) {
+        const trStore = tx.objectStore('treasuryTransactions');
+        const tMeta = getTreasuryAccountMeta(treasuryId);
+        trStore.add({
+          treasuryId,
+          direction: 'in',
+          type: 'debt_collection',
+          amount: Math.abs(price),
+          date,
+          title: `تحصيل دفعة شكك (${tMeta.shortName})`,
+          partyName: (product.customerName || `عميل #${customerId}`).trim(),
+          notes: name || 'سداد دفعة من حساب الشكك',
+          transferGroupId: null,
+          counterpartTreasuryId: null,
+          refStore: 'products',
+          refId: insertedId,
+          refKey: `products:${insertedId}`,
+          createdAt,
+        });
+      }
     };
 
     // خصم الكمية من المخزن المحدد إذا كان الصنف مرتبطاً بالمخزون
@@ -603,9 +675,13 @@ async function updateProduct(idOrData, data) {
   }
 
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['products'], 'readwrite');
+    const hasTrStore = db.objectStoreNames.contains('treasuryTransactions');
+    const stores = hasTrStore ? ['products', 'treasuryTransactions'] : ['products'];
+    const tx = db.transaction(stores, 'readwrite');
     const store = tx.objectStore('products');
+    const trStore = hasTrStore ? tx.objectStore('treasuryTransactions') : null;
     const getReq = store.get(id);
+    let updatedResult = null;
 
     getReq.onsuccess = () => {
       const existing = getReq.result;
@@ -614,12 +690,20 @@ async function updateProduct(idOrData, data) {
         return;
       }
 
+      const nextPrice = productData.price !== undefined ? (Number(productData.price) || 0) : existing.price;
+      const nextType = productData.type || existing.type || (nextPrice < 0 ? 'payment' : 'item');
+      const isPayment = nextType === 'payment' || nextPrice < 0;
+      const nextTreasuryId = isPayment
+        ? normalizeTreasuryId(productData.treasuryId || existing.treasuryId || 'cash')
+        : existing.treasuryId || null;
+
       const updated = {
         ...existing,
         name: (productData.name !== undefined ? productData.name : existing.name).trim(),
-        price: productData.price !== undefined ? (Number(productData.price) || 0) : existing.price,
+        price: nextPrice,
         date: productData.date || existing.date,
-        type: productData.type || existing.type || 'item',
+        type: nextType,
+        treasuryId: nextTreasuryId,
         costPrice: productData.costPrice !== undefined ? (Number(productData.costPrice) || 0) : (existing.costPrice || 0),
         costTotal: productData.costTotal !== undefined ? (Number(productData.costTotal) || 0) : (existing.costTotal || 0),
         notes: productData.notes !== undefined ? productData.notes : existing.notes,
@@ -627,15 +711,77 @@ async function updateProduct(idOrData, data) {
       };
 
       const putReq = store.put(updated);
-      putReq.onsuccess = () => resolve(updated);
+      putReq.onsuccess = () => {
+        updatedResult = updated;
+        if (trStore && isPayment && trStore.indexNames.contains('refKey')) {
+          const refKey = `products:${id}`;
+          const trReq = trStore.index('refKey').getAll(IDBKeyRange.only(refKey));
+          trReq.onsuccess = () => {
+            const list = trReq.result || [];
+            const tMeta = getTreasuryAccountMeta(nextTreasuryId);
+            if (list.length > 0) {
+              for (const tr of list) {
+                trStore.put({
+                  ...tr,
+                  treasuryId: nextTreasuryId,
+                  amount: Math.abs(updated.price),
+                  date: updated.date,
+                  title: `تحصيل دفعة شكك (${tMeta.shortName})`,
+                  notes: updated.name,
+                });
+              }
+            } else if (Math.abs(updated.price) > 0) {
+              trStore.add({
+                treasuryId: nextTreasuryId,
+                direction: 'in',
+                type: 'debt_collection',
+                amount: Math.abs(updated.price),
+                date: updated.date,
+                title: `تحصيل دفعة شكك (${tMeta.shortName})`,
+                partyName: `عميل #${updated.customerId}`,
+                notes: updated.name,
+                transferGroupId: null,
+                counterpartTreasuryId: null,
+                refStore: 'products',
+                refId: id,
+                refKey,
+                createdAt: updated.createdAt || new Date().toISOString(),
+              });
+            }
+          };
+        }
+      };
       putReq.onerror = (e) => reject(e.target.error);
     };
     getReq.onerror = (e) => reject(e.target.error);
+    tx.oncomplete = () => resolve(updatedResult);
+    tx.onerror = (e) => reject(e.target.error);
   });
 }
 
 async function deleteProduct(productId) {
-  return deleteFromStore('products', productId);
+  const id = Number(productId);
+  const db = await openDatabase();
+  const hasTrStore = db.objectStoreNames.contains('treasuryTransactions');
+  if (!hasTrStore) return deleteFromStore('products', id);
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['products', 'treasuryTransactions'], 'readwrite');
+    tx.objectStore('products').delete(id);
+    const trStore = tx.objectStore('treasuryTransactions');
+    if (trStore.indexNames.contains('refKey')) {
+      const curReq = trStore.index('refKey').openCursor(IDBKeyRange.only(`products:${id}`));
+      curReq.onsuccess = (e) => {
+        const cursor = e.target.result;
+        if (cursor) {
+          cursor.delete();
+          cursor.continue();
+        }
+      };
+    }
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = (e) => reject(e.target.error);
+  });
 }
 
 async function getAllProducts() {
@@ -890,9 +1036,14 @@ async function addPurchaseInvoice(invoice) {
   const totalAmount = items.reduce((sum, it) => sum + ((Number(it.qty) || 0) * (Number(it.unitCost) || 0)), 0);
   const paidAmount = Math.max(0, Number(invoice.paidAmount) || 0);
   const remainingAmount = Math.max(0, totalAmount - paidAmount);
+  const treasuryId = paidAmount > 0 ? normalizeTreasuryId(invoice.treasuryId) : null;
+  const date = invoice.date || getLocalTodayDate();
+  const createdAt = new Date().toISOString();
 
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['purchases', 'inventory'], 'readwrite');
+    const hasTrStore = db.objectStoreNames.contains('treasuryTransactions');
+    const stores = hasTrStore ? ['purchases', 'inventory', 'treasuryTransactions'] : ['purchases', 'inventory'];
+    const tx = db.transaction(stores, 'readwrite');
     const purStore = tx.objectStore('purchases');
     const invStore = tx.objectStore('inventory');
 
@@ -903,19 +1054,38 @@ async function addPurchaseInvoice(invoice) {
       supplierName: (invoice.supplierName || '').trim(),
       warehouseId,
       warehouseName: (invoice.warehouseName || '').trim(),
-      date: invoice.date || getLocalTodayDate(),
+      date,
       items,
       totalAmount,
       paidAmount,
       remainingAmount,
+      treasuryId,
       notes: (invoice.notes || '').trim(),
-      createdAt: new Date().toISOString(),
+      createdAt,
     };
 
     const purReq = purStore.add(record);
     let createdId = null;
     purReq.onsuccess = () => {
       createdId = purReq.result;
+      if (hasTrStore && paidAmount > 0) {
+        tx.objectStore('treasuryTransactions').add({
+          treasuryId,
+          direction: 'out',
+          type: 'supplier_pay_out',
+          amount: paidAmount,
+          date,
+          title: `سداد جزء من فاتورة شراء ${record.invoiceNumber}`,
+          partyName: record.supplierName || 'مورد',
+          notes: record.notes || 'دفعة مقدمة لفاتورة شراء',
+          transferGroupId: null,
+          counterpartTreasuryId: null,
+          refStore: 'purchases',
+          refId: createdId,
+          refKey: `purchases:${createdId}`,
+          createdAt,
+        });
+      }
     };
 
     // زيادة الكمية في المخزن المحدد وتحديث سعر التكلفة لكل صنف
@@ -965,23 +1135,60 @@ async function addPurchaseInvoice(invoice) {
 }
 
 /**
- * تسجيل دفعة سداد لمورد (تُخصم من إجمالي المتبقي للمورد)
+ * تسجيل دفعة سداد لمورد (تُخصم من إجمالي المتبقي للمورد ومن الخزنة المختارة)
  */
-async function addSupplierPayment({ supplierId, supplierName, amount, date, notes }) {
+async function addSupplierPayment({ supplierId, supplierName, amount, date, notes, treasuryId = 'cash' }) {
   const paid = Math.abs(Number(amount) || 0);
   if (paid <= 0) throw new Error('يرجى إدخال مبلغ سداد صحيح');
-  return addToStore('purchases', {
-    type: 'payment',
-    invoiceNumber: `PAY-${Date.now().toString().slice(-6)}`,
-    supplierId: Number(supplierId),
-    supplierName: (supplierName || '').trim(),
-    date: date || getLocalTodayDate(),
-    items: [],
-    totalAmount: 0,
-    paidAmount: paid,
-    remainingAmount: -paid,
-    notes: (notes || 'سداد دفعة للمورد').trim(),
-    createdAt: new Date().toISOString(),
+  const resolvedTreasuryId = normalizeTreasuryId(treasuryId);
+  const resolvedDate = date || getLocalTodayDate();
+  const createdAt = new Date().toISOString();
+  const db = await openDatabase();
+  const hasTrStore = db.objectStoreNames.contains('treasuryTransactions');
+
+  return new Promise((resolve, reject) => {
+    const stores = hasTrStore ? ['purchases', 'treasuryTransactions'] : ['purchases'];
+    const tx = db.transaction(stores, 'readwrite');
+    const record = {
+      type: 'payment',
+      invoiceNumber: `PAY-${Date.now().toString().slice(-6)}`,
+      supplierId: Number(supplierId),
+      supplierName: (supplierName || '').trim(),
+      date: resolvedDate,
+      items: [],
+      totalAmount: 0,
+      paidAmount: paid,
+      remainingAmount: -paid,
+      treasuryId: resolvedTreasuryId,
+      notes: (notes || 'سداد دفعة للمورد').trim(),
+      createdAt,
+    };
+
+    const req = tx.objectStore('purchases').add(record);
+    let createdId = null;
+    req.onsuccess = () => {
+      createdId = req.result;
+      if (hasTrStore) {
+        tx.objectStore('treasuryTransactions').add({
+          treasuryId: resolvedTreasuryId,
+          direction: 'out',
+          type: 'supplier_pay_out',
+          amount: paid,
+          date: resolvedDate,
+          title: `سداد دفعة للمورد (${record.invoiceNumber})`,
+          partyName: record.supplierName || 'مورد',
+          notes: record.notes,
+          transferGroupId: null,
+          counterpartTreasuryId: null,
+          refStore: 'purchases',
+          refId: createdId,
+          refKey: `purchases:${createdId}`,
+          createdAt,
+        });
+      }
+    };
+    tx.oncomplete = () => resolve({ id: createdId, ...record });
+    tx.onerror = (e) => reject(e.target.error);
   });
 }
 
@@ -996,9 +1203,14 @@ async function addSupplierSaleOrReturn(sale) {
   const totalAmount = items.reduce((sum, it) => sum + ((Number(it.qty) || 0) * (Number(it.unitPrice) || 0)), 0);
   const paidAmount = Math.max(0, Number(sale.paidAmount) || 0);
   const creditDeduction = totalAmount - paidAmount;
+  const treasuryId = paidAmount > 0 ? normalizeTreasuryId(sale.treasuryId) : null;
+  const date = sale.date || getLocalTodayDate();
+  const createdAt = new Date().toISOString();
 
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['purchases', 'inventory'], 'readwrite');
+    const hasTrStore = db.objectStoreNames.contains('treasuryTransactions');
+    const stores = hasTrStore ? ['purchases', 'inventory', 'treasuryTransactions'] : ['purchases', 'inventory'];
+    const tx = db.transaction(stores, 'readwrite');
     const purStore = tx.objectStore('purchases');
     const invStore = tx.objectStore('inventory');
 
@@ -1009,19 +1221,38 @@ async function addSupplierSaleOrReturn(sale) {
       supplierName: (sale.supplierName || '').trim(),
       warehouseId,
       warehouseName: (sale.warehouseName || '').trim(),
-      date: sale.date || getLocalTodayDate(),
+      date,
       items,
       totalAmount,
       paidAmount,
       remainingAmount: -creditDeduction,
+      treasuryId,
       notes: (sale.notes || 'بيع / مرتجع بضاعة للمورد').trim(),
-      createdAt: new Date().toISOString(),
+      createdAt,
     };
 
     const purReq = purStore.add(record);
     let createdId = null;
     purReq.onsuccess = () => {
       createdId = purReq.result;
+      if (hasTrStore && paidAmount > 0) {
+        tx.objectStore('treasuryTransactions').add({
+          treasuryId,
+          direction: 'in',
+          type: 'supplier_sale_in',
+          amount: paidAmount,
+          date,
+          title: `تحصيل نقدي من مرتجع/بيع للمورد (${record.invoiceNumber})`,
+          partyName: record.supplierName || 'مورد',
+          notes: record.notes,
+          transferGroupId: null,
+          counterpartTreasuryId: null,
+          refStore: 'purchases',
+          refId: createdId,
+          refKey: `purchases:${createdId}`,
+          createdAt,
+        });
+      }
     };
 
     // خصم الكمية المباعة/المرتجعة للمورد من المخزن المحدد
@@ -1051,7 +1282,28 @@ async function addSupplierSaleOrReturn(sale) {
 }
 
 async function deletePurchaseRecord(id) {
-  return deleteFromStore('purchases', id);
+  const numId = Number(id);
+  const db = await openDatabase();
+  const hasTrStore = db.objectStoreNames.contains('treasuryTransactions');
+  if (!hasTrStore) return deleteFromStore('purchases', numId);
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['purchases', 'treasuryTransactions'], 'readwrite');
+    tx.objectStore('purchases').delete(numId);
+    const trStore = tx.objectStore('treasuryTransactions');
+    if (trStore.indexNames.contains('refKey')) {
+      const curReq = trStore.index('refKey').openCursor(IDBKeyRange.only(`purchases:${numId}`));
+      curReq.onsuccess = (e) => {
+        const cursor = e.target.result;
+        if (cursor) {
+          cursor.delete();
+          cursor.continue();
+        }
+      };
+    }
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = (e) => reject(e.target.error);
+  });
 }
 
 async function getSuppliersWithBalanceSummary() {
@@ -1225,7 +1477,7 @@ async function getSupplierDetailedReport(supplierId) {
 }
 
 // --------------------------------------------------------------------------
-// المبيعات النقدية المباشرة (Cash Sales)
+// المبيعات المباشرة (كاش / فودافون كاش / إنستا باي / دفع جزئي + شكك)
 // --------------------------------------------------------------------------
 
 async function getAllCashSales() {
@@ -1235,59 +1487,240 @@ async function getAllCashSales() {
 
 async function addCashSale(sale) {
   const db = await openDatabase();
-  const items = Array.isArray(sale.items) ? sale.items : [];
-  const totalAmount = items.reduce((sum, it) => sum + ((Number(it.qty) || 1) * (Number(it.unitPrice) || 0)), 0);
-  const totalCost = items.reduce((sum, it) => sum + ((Number(it.qty) || 1) * (Number(it.costPrice) || 0)), 0);
+  const rawItems = Array.isArray(sale.items) ? sale.items : [];
+  const paymentMethod = sale.paymentMethod || 'cash'; // 'cash' | 'vodafone_cash' | 'instapay' | 'partial'
+  const isPartial = paymentMethod === 'partial';
+  const date = sale.date || getLocalTodayDate();
+  const createdAt = sale.createdAt || new Date().toISOString();
 
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['cashSales', 'inventory'], 'readwrite');
+    const hasTrStore = db.objectStoreNames.contains('treasuryTransactions');
+    const stores = ['cashSales', 'inventory', 'products'];
+    if (hasTrStore) stores.push('treasuryTransactions');
+
+    const tx = db.transaction(stores, 'readwrite');
     const saleStore = tx.objectStore('cashSales');
     const invStore = tx.objectStore('inventory');
 
-    const record = {
-      invoiceNumber: (sale.invoiceNumber || `SLS-${Date.now().toString().slice(-6)}`).trim(),
-      customerName: (sale.customerName || 'عميل نقدي').trim(),
-      warehouseId: sale.warehouseId ? Number(sale.warehouseId) : null,
-      warehouseName: (sale.warehouseName || '').trim(),
-      date: sale.date || getLocalTodayDate(),
-      items,
-      totalAmount,
-      totalCost,
-      notes: (sale.notes || '').trim(),
-      createdAt: new Date().toISOString(),
-    };
+    // قراءة أصناف المخزون المرتبطة أولاً لتثبيت سعر التكلفة وقت البيع وخصم الكميات بدقة
+    const invIdsToFetch = [...new Set(rawItems.map((it) => Number(it.inventoryId)).filter(Boolean))];
+    const invCache = new Map();
 
-    const req = saleStore.add(record);
-    let createdId = null;
-    req.onsuccess = () => {
-      createdId = req.result;
-    };
+    const finalizeTransaction = () => {
+      // تثبيت سعر الشراء (التكلفة) وقت البيع داخل كل بند من بنود الفاتورة
+      const items = rawItems.map((it) => {
+        const qty = Number(it.qty) || 1;
+        const unitPrice = Number(it.unitPrice) || 0;
+        const inv = it.inventoryId ? invCache.get(Number(it.inventoryId)) : null;
+        const explicitCost =
+          it.costPrice !== undefined && it.costPrice !== null && it.costPrice !== ''
+            ? Number(it.costPrice) || 0
+            : null;
+        const snapshotCostPrice =
+          explicitCost !== null && (explicitCost > 0 || !inv)
+            ? explicitCost
+            : (inv ? Number(inv.costPrice) || 0 : 0);
+        return {
+          ...it,
+          qty,
+          unitPrice,
+          costPrice: snapshotCostPrice,
+          costTotal: Math.round(qty * snapshotCostPrice * 100) / 100,
+        };
+      });
 
-    // خصم الكميات من المخزن المحدد
-    for (const item of items) {
-      const qty = Number(item.qty) || 1;
-      const whId = item.warehouseId || sale.warehouseId;
-      if (item.inventoryId && whId && qty > 0) {
-        const invReq = invStore.get(Number(item.inventoryId));
-        invReq.onsuccess = () => {
-          const inv = invReq.result;
+      const invoiceTotal = items.reduce((sum, it) => sum + it.qty * it.unitPrice, 0);
+      const fullCost = items.reduce((sum, it) => sum + it.costTotal, 0);
+
+      const paidAmount = isPartial
+        ? Math.max(0, Math.min(invoiceTotal, Number(sale.paidAmount) || 0))
+        : invoiceTotal;
+      const shekekAmount = isPartial ? Math.max(0, invoiceTotal - paidAmount) : 0;
+
+      const treasuryId = normalizeTreasuryId(isPartial ? sale.treasuryId : paymentMethod);
+      const paidRatio = invoiceTotal > 0 ? paidAmount / invoiceTotal : 1;
+      const immediateCost = isPartial ? Math.round(fullCost * paidRatio * 100) / 100 : fullCost;
+      const shekekCost = isPartial ? Math.max(0, Math.round((fullCost - immediateCost) * 100) / 100) : 0;
+
+      const record = {
+        invoiceNumber: (sale.invoiceNumber || `SLS-${Date.now().toString().slice(-6)}`).trim(),
+        customerId: sale.customerId ? Number(sale.customerId) : null,
+        customerName: (sale.customerName || 'عميل نقدي').trim(),
+        warehouseId: sale.warehouseId ? Number(sale.warehouseId) : null,
+        warehouseName: (sale.warehouseName || '').trim(),
+        date,
+        items,
+        paymentMethod,
+        treasuryId,
+        invoiceTotal,
+        paidAmount,
+        shekekAmount,
+        totalAmount: paidAmount, // المحصل الفوري (لتجنب ازدواج الحساب مع الشكك في الأرباح)
+        totalCost: immediateCost,
+        fullCost,
+        shekekProductId: null,
+        isArchived: Boolean(sale.isArchived),
+        archivedAt: sale.isArchived ? createdAt : null,
+        notes: (sale.notes || '').trim(),
+        createdAt,
+      };
+
+      let createdId = null;
+      const req = saleStore.add(record);
+      req.onsuccess = () => {
+        createdId = req.result;
+
+        if (hasTrStore && paidAmount > 0) {
+          const tMeta = getTreasuryAccountMeta(treasuryId);
+          tx.objectStore('treasuryTransactions').add({
+            treasuryId,
+            direction: 'in',
+            type: 'sale_in',
+            amount: paidAmount,
+            date,
+            title: isPartial
+              ? `دفعة مقدمة فاتورة ${record.invoiceNumber} (${tMeta.shortName})`
+              : `فاتورة بيع ${record.invoiceNumber} (${tMeta.shortName})`,
+            partyName: record.customerName,
+            notes: isPartial
+              ? `مدفوع ${paidAmount} والباقي ${shekekAmount} شكك`
+              : (record.notes || 'بيع مباشر'),
+            transferGroupId: null,
+            counterpartTreasuryId: null,
+            refStore: 'cashSales',
+            refId: createdId,
+            refKey: `cashSales:${createdId}`,
+            createdAt,
+          });
+        }
+
+        if (isPartial && shekekAmount > 0 && record.customerId) {
+          const combinedName = items
+            .map((it) => (Number(it.qty) > 1 ? `${String(it.name || '').trim()} (×${it.qty})` : String(it.name || '').trim()))
+            .join(' + ');
+          const shekekProd = {
+            customerId: record.customerId,
+            name: `متبقي فاتورة ${record.invoiceNumber}: ${combinedName} (إجمالي ${invoiceTotal} - مدفوع ${paidAmount})`,
+            price: shekekAmount,
+            qty: 1,
+            unitPrice: shekekAmount,
+            costPrice: shekekCost,
+            costTotal: shekekCost,
+            inventoryId: null,
+            warehouseId: record.warehouseId,
+            type: 'item',
+            date,
+            createdAt,
+          };
+          const prodReq = tx.objectStore('products').add(shekekProd);
+          prodReq.onsuccess = () => {
+            record.shekekProductId = prodReq.result;
+            saleStore.put({ id: createdId, ...record });
+          };
+        }
+      };
+
+      // خصم الكميات من المخزن المحدد مرة واحدة
+      for (const item of items) {
+        const qty = Number(item.qty) || 1;
+        const whId = item.warehouseId || sale.warehouseId;
+        if (item.inventoryId && whId && qty > 0) {
+          const inv = invCache.get(Number(item.inventoryId));
           if (inv) {
             const stockMap = { ...(inv.stockByWarehouse || {}) };
             const current = Number(stockMap[whId]) || 0;
             stockMap[whId] = Math.max(0, current - qty);
+            inv.stockByWarehouse = stockMap;
             invStore.put({ ...inv, stockByWarehouse: stockMap, updatedAt: new Date().toISOString() });
           }
+        }
+      }
+
+      tx.oncomplete = () => resolve({ id: createdId, ...record });
+    };
+
+    if (invIdsToFetch.length === 0) {
+      finalizeTransaction();
+    } else {
+      let pending = invIdsToFetch.length;
+      for (const invId of invIdsToFetch) {
+        const gReq = invStore.get(invId);
+        gReq.onsuccess = () => {
+          if (gReq.result) invCache.set(invId, gReq.result);
+          pending -= 1;
+          if (pending === 0) finalizeTransaction();
+        };
+        gReq.onerror = () => {
+          pending -= 1;
+          if (pending === 0) finalizeTransaction();
         };
       }
     }
 
-    tx.oncomplete = () => resolve({ id: createdId, ...record });
     tx.onerror = (e) => reject(e.target.error);
   });
 }
 
+async function setCashSaleArchived(id, isArchived) {
+  const existing = await getByIdFromStore('cashSales', id);
+  if (!existing) throw new Error('الفاتورة غير موجودة');
+  const archivedAt = isArchived ? new Date().toISOString() : null;
+  const updated = {
+    ...existing,
+    isArchived: Boolean(isArchived),
+    archivedAt,
+  };
+  await putInStore('cashSales', updated);
+  if (existing.shekekProductId) {
+    const linkedProd = await getByIdFromStore('products', Number(existing.shekekProductId));
+    if (linkedProd) {
+      await putInStore('products', {
+        ...linkedProd,
+        isArchived: Boolean(isArchived),
+        archivedAt,
+      });
+    }
+  }
+  return updated;
+}
+
 async function deleteCashSale(id) {
-  return deleteFromStore('cashSales', id);
+  const numId = Number(id);
+  const db = await openDatabase();
+  const hasTrStore = db.objectStoreNames.contains('treasuryTransactions');
+
+  return new Promise((resolve, reject) => {
+    const stores = hasTrStore ? ['cashSales', 'products', 'treasuryTransactions'] : ['cashSales', 'products'];
+    const tx = db.transaction(stores, 'readwrite');
+    const saleStore = tx.objectStore('cashSales');
+    const getReq = saleStore.get(numId);
+
+    getReq.onsuccess = () => {
+      const sale = getReq.result;
+      saleStore.delete(numId);
+
+      if (sale && sale.shekekProductId) {
+        tx.objectStore('products').delete(Number(sale.shekekProductId));
+      }
+
+      if (hasTrStore) {
+        const trStore = tx.objectStore('treasuryTransactions');
+        if (trStore.indexNames.contains('refKey')) {
+          const curReq = trStore.index('refKey').openCursor(IDBKeyRange.only(`cashSales:${numId}`));
+          curReq.onsuccess = (e) => {
+            const cursor = e.target.result;
+            if (cursor) {
+              cursor.delete();
+              cursor.continue();
+            }
+          };
+        }
+      }
+    };
+
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = (e) => reject(e.target.error);
+  });
 }
 
 // --------------------------------------------------------------------------
@@ -1299,20 +1732,322 @@ async function getAllFinancialEntries() {
   return list.sort((a, b) => (b.date || b.createdAt || '').localeCompare(a.date || a.createdAt || ''));
 }
 
-async function addFinancialEntry({ entryType, title, amount, category, date, notes }) {
-  return addToStore('financialEntries', {
-    entryType: entryType === 'revenue' ? 'revenue' : 'expense',
-    title: (title || '').trim(),
-    amount: Math.abs(Number(amount) || 0),
-    category: (category || (entryType === 'revenue' ? 'إيرادات أخرى' : 'مصروفات يومية')).trim(),
-    date: date || getLocalTodayDate(),
-    notes: (notes || '').trim(),
-    createdAt: new Date().toISOString(),
+async function addFinancialEntry({ entryType, title, amount, category, date, notes, treasuryId = 'cash' }) {
+  const resolvedType = entryType === 'revenue' ? 'revenue' : 'expense';
+  const cleanAmount = Math.abs(Number(amount) || 0);
+  const resolvedTreasuryId = normalizeTreasuryId(treasuryId);
+  const resolvedDate = date || getLocalTodayDate();
+  const createdAt = new Date().toISOString();
+
+  const db = await openDatabase();
+  const hasTrStore = db.objectStoreNames.contains('treasuryTransactions');
+
+  return new Promise((resolve, reject) => {
+    const stores = hasTrStore && cleanAmount > 0 ? ['financialEntries', 'treasuryTransactions'] : ['financialEntries'];
+    const tx = db.transaction(stores, 'readwrite');
+    const record = {
+      entryType: resolvedType,
+      title: (title || '').trim(),
+      amount: cleanAmount,
+      category: (category || (resolvedType === 'revenue' ? 'إيرادات أخرى' : 'مصروفات يومية')).trim(),
+      treasuryId: resolvedTreasuryId,
+      date: resolvedDate,
+      notes: (notes || '').trim(),
+      createdAt,
+    };
+
+    const req = tx.objectStore('financialEntries').add(record);
+    let createdId = null;
+    req.onsuccess = () => {
+      createdId = req.result;
+      if (hasTrStore && cleanAmount > 0) {
+        tx.objectStore('treasuryTransactions').add({
+          treasuryId: resolvedTreasuryId,
+          direction: resolvedType === 'revenue' ? 'in' : 'out',
+          type: resolvedType === 'revenue' ? 'revenue_in' : 'expense_out',
+          amount: cleanAmount,
+          date: resolvedDate,
+          title: record.title,
+          partyName: record.category,
+          notes: record.notes,
+          transferGroupId: null,
+          counterpartTreasuryId: null,
+          refStore: 'financialEntries',
+          refId: createdId,
+          refKey: `financialEntries:${createdId}`,
+          createdAt,
+        });
+      }
+    };
+    tx.oncomplete = () => resolve({ id: createdId, ...record });
+    tx.onerror = (e) => reject(e.target.error);
   });
 }
 
 async function deleteFinancialEntry(id) {
-  return deleteFromStore('financialEntries', id);
+  const numId = Number(id);
+  const db = await openDatabase();
+  const hasTrStore = db.objectStoreNames.contains('treasuryTransactions');
+  if (!hasTrStore) return deleteFromStore('financialEntries', numId);
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['financialEntries', 'treasuryTransactions'], 'readwrite');
+    tx.objectStore('financialEntries').delete(numId);
+    const trStore = tx.objectStore('treasuryTransactions');
+    if (trStore.indexNames.contains('refKey')) {
+      const curReq = trStore.index('refKey').openCursor(IDBKeyRange.only(`financialEntries:${numId}`));
+      curReq.onsuccess = (e) => {
+        const cursor = e.target.result;
+        if (cursor) {
+          cursor.delete();
+          cursor.continue();
+        }
+      };
+    }
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = (e) => reject(e.target.error);
+  });
+}
+
+// --------------------------------------------------------------------------
+// الخزائن والمحافظ الإلكترونية والتحويلات الداخلية (Treasuries & Internal Transfers)
+// --------------------------------------------------------------------------
+
+async function getAllTreasuryTransactions() {
+  const db = await openDatabase();
+  if (!db.objectStoreNames.contains('treasuryTransactions')) return [];
+  const list = await getAllFromStore('treasuryTransactions');
+  return list.sort((a, b) => {
+    const dateA = a.date || (a.createdAt ? a.createdAt.split('T')[0] : '');
+    const dateB = b.date || (b.createdAt ? b.createdAt.split('T')[0] : '');
+    const dCmp = dateA.localeCompare(dateB);
+    if (dCmp !== 0) return dCmp;
+    const tCmp = (a.createdAt || '').localeCompare(b.createdAt || '');
+    if (tCmp !== 0) return tCmp;
+    return (Number(a.id) || 0) - (Number(b.id) || 0);
+  });
+}
+
+async function addTreasuryTransaction(entry) {
+  const amount = Math.abs(Number(entry.amount) || 0);
+  if (amount <= 0) throw new Error('يرجى إدخال مبلغ صحيح أكبر من صفر');
+  const treasuryId = normalizeTreasuryId(entry.treasuryId);
+  const direction = entry.direction === 'out' ? 'out' : 'in';
+
+  return addToStore('treasuryTransactions', {
+    treasuryId,
+    direction,
+    type: entry.type || (direction === 'in' ? 'opening_in' : 'adjustment_out'),
+    amount,
+    date: entry.date || getLocalTodayDate(),
+    title: (entry.title || (direction === 'in' ? 'إيداع / رصيد افتتاحي' : 'سحب / تسوية خزنة')).trim(),
+    partyName: (entry.partyName || '').trim(),
+    notes: (entry.notes || '').trim(),
+    transferGroupId: entry.transferGroupId || null,
+    counterpartTreasuryId: entry.counterpartTreasuryId || null,
+    refStore: entry.refStore || null,
+    refId: entry.refId || null,
+    refKey: entry.refKey || null,
+    createdAt: entry.createdAt || new Date().toISOString(),
+  });
+}
+
+async function transferBetweenTreasuries({ fromTreasuryId, toTreasuryId, amount, date, notes }) {
+  const fromId = normalizeTreasuryId(fromTreasuryId);
+  const toId = normalizeTreasuryId(toTreasuryId);
+  const cleanAmount = Math.abs(Number(amount) || 0);
+
+  if (fromId === toId) {
+    throw new Error('يجب اختيار حسابين مختلفين لإجراء التحويل الداخلي');
+  }
+  if (cleanAmount <= 0) {
+    throw new Error('يرجى إدخال مبلغ تحويل صحيح أكبر من صفر');
+  }
+
+  const fromMeta = getTreasuryAccountMeta(fromId);
+  const toMeta = getTreasuryAccountMeta(toId);
+  const resolvedDate = date || getLocalTodayDate();
+  const createdAt = new Date().toISOString();
+  const transferGroupId = `TRF-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const cleanNotes = (notes || `تحويل من ${fromMeta.shortName} إلى ${toMeta.shortName}`).trim();
+
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['treasuryTransactions'], 'readwrite');
+    const store = tx.objectStore('treasuryTransactions');
+
+    const outRecord = {
+      treasuryId: fromId,
+      direction: 'out',
+      type: 'transfer_out',
+      amount: cleanAmount,
+      date: resolvedDate,
+      title: `تحويل داخلي صادر إلى ${toMeta.shortName}`,
+      partyName: toMeta.name,
+      notes: cleanNotes,
+      transferGroupId,
+      counterpartTreasuryId: toId,
+      refStore: 'transfer',
+      refId: null,
+      refKey: `transfer:${transferGroupId}`,
+      createdAt,
+    };
+
+    const inRecord = {
+      treasuryId: toId,
+      direction: 'in',
+      type: 'transfer_in',
+      amount: cleanAmount,
+      date: resolvedDate,
+      title: `تحويل داخلي وارد من ${fromMeta.shortName}`,
+      partyName: fromMeta.name,
+      notes: cleanNotes,
+      transferGroupId,
+      counterpartTreasuryId: fromId,
+      refStore: 'transfer',
+      refId: null,
+      refKey: `transfer:${transferGroupId}`,
+      createdAt,
+    };
+
+    store.add(outRecord);
+    store.add(inRecord);
+
+    tx.oncomplete = () => resolve({ transferGroupId, amount: cleanAmount, fromId, toId });
+    tx.onerror = (e) => reject(e.target.error);
+  });
+}
+
+async function deleteTreasuryTransaction(id) {
+  const numId = Number(id);
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['treasuryTransactions'], 'readwrite');
+    const store = tx.objectStore('treasuryTransactions');
+    const getReq = store.get(numId);
+    getReq.onsuccess = () => {
+      const rec = getReq.result;
+      if (!rec) return;
+      if (rec.transferGroupId) {
+        const curReq = store.openCursor();
+        curReq.onsuccess = (e) => {
+          const cursor = e.target.result;
+          if (cursor) {
+            if (cursor.value.transferGroupId === rec.transferGroupId) {
+              cursor.delete();
+            }
+            cursor.continue();
+          }
+        };
+      } else {
+        store.delete(numId);
+      }
+    };
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = (e) => reject(e.target.error);
+  });
+}
+
+async function getTreasuryBalancesSummary(filters = {}) {
+  const allTx = await getAllTreasuryTransactions();
+
+  // 1. الأرصدة الحالية الإجمالية لكل خزنة + الرصيد الجاري لكل حركة حسب الخزنة
+  const balances = {
+    cash: 0,
+    vodafone_cash: 0,
+    instapay: 0,
+  };
+
+  const accountStats = {
+    cash: { inTotal: 0, outTotal: 0, transferIn: 0, transferOut: 0, txCount: 0 },
+    vodafone_cash: { inTotal: 0, outTotal: 0, transferIn: 0, transferOut: 0, txCount: 0 },
+    instapay: { inTotal: 0, outTotal: 0, transferIn: 0, transferOut: 0, txCount: 0 },
+  };
+
+  const enrichedChronological = allTx.map((tx) => {
+    const tId = normalizeTreasuryId(tx.treasuryId);
+    const amt = Math.abs(Number(tx.amount) || 0);
+    const isIn = tx.direction !== 'out';
+
+    balances[tId] += isIn ? amt : -amt;
+    accountStats[tId].txCount += 1;
+
+    if (tx.type === 'transfer_in') {
+      accountStats[tId].transferIn += amt;
+    } else if (tx.type === 'transfer_out') {
+      accountStats[tId].transferOut += amt;
+    } else if (isIn) {
+      accountStats[tId].inTotal += amt;
+    } else {
+      accountStats[tId].outTotal += amt;
+    }
+
+    return {
+      ...tx,
+      treasuryId: tId,
+      amount: amt,
+      runningAccountBalance: balances[tId],
+    };
+  });
+
+  // 2. تطبيق الفلاتر للجدول وتقرير الجرد
+  const accountFilter = filters.treasuryId || 'all';
+  const typeFilter = filters.type || 'all';
+  const dateFrom = filters.dateFrom || '';
+  const dateTo = filters.dateTo || '';
+  const search = (filters.search || '').trim();
+  const normSearch = typeof UI !== 'undefined' && UI.normalizeText ? UI.normalizeText(search) : search.toLowerCase();
+
+  let filteredTotalIn = 0;
+  let filteredTotalOut = 0;
+  let filteredTransferIn = 0;
+  let filteredTransferOut = 0;
+
+  const filteredList = enrichedChronological.filter((tx) => {
+    if (accountFilter !== 'all' && tx.treasuryId !== accountFilter) return false;
+    if (dateFrom && (tx.date || '') < dateFrom) return false;
+    if (dateTo && (tx.date || '') > dateTo) return false;
+
+    if (typeFilter === 'sales' && tx.type !== 'sale_in') return false;
+    if (typeFilter === 'collections' && tx.type !== 'debt_collection') return false;
+    if (typeFilter === 'transfers' && tx.type !== 'transfer_in' && tx.type !== 'transfer_out') return false;
+    if (typeFilter === 'expenses_suppliers' && !['expense_out', 'revenue_in', 'supplier_pay_out', 'supplier_sale_in'].includes(tx.type)) return false;
+    if (typeFilter === 'manual' && !['opening_in', 'adjustment_out'].includes(tx.type)) return false;
+
+    if (normSearch) {
+      const hay = `${tx.title || ''} ${tx.partyName || ''} ${tx.notes || ''} ${tx.date || ''}`;
+      const normHay = typeof UI !== 'undefined' && UI.normalizeText ? UI.normalizeText(hay) : hay.toLowerCase();
+      if (!normHay.includes(normSearch)) return false;
+    }
+
+    if (tx.type === 'transfer_in') {
+      filteredTransferIn += tx.amount;
+    } else if (tx.type === 'transfer_out') {
+      filteredTransferOut += tx.amount;
+    } else if (tx.direction !== 'out') {
+      filteredTotalIn += tx.amount;
+    } else {
+      filteredTotalOut += tx.amount;
+    }
+
+    return true;
+  });
+
+  const totalLiquidity = balances.cash + balances.vodafone_cash + balances.instapay;
+
+  return {
+    balances,
+    totalLiquidity,
+    accountStats,
+    transactions: filteredList.slice().reverse(), // الأحدث أولاً للعرض
+    filteredSummary: {
+      totalIn: filteredTotalIn,
+      totalOut: filteredTotalOut,
+      transferIn: filteredTransferIn,
+      transferOut: filteredTransferOut,
+      count: filteredList.length,
+    },
+  };
 }
 
 // --------------------------------------------------------------------------
@@ -1325,13 +2060,14 @@ async function getCustomerTotalDebt(customerId) {
 }
 
 async function getDashboardStats() {
-  const [customers, products, cashSales, inventory, warehouses, purchases] = await Promise.all([
+  const [customers, products, cashSales, inventory, warehouses, purchases, treasurySummary] = await Promise.all([
     getAllCustomers(),
     getAllProducts(),
     getAllCashSales(),
     getAllInventory(),
     getAllWarehouses(),
     getAllPurchases(),
+    getTreasuryBalancesSummary(),
   ]);
 
   let grandTotalDebt = 0;
@@ -1400,6 +2136,8 @@ async function getDashboardStats() {
     totalInventoryQty,
     lowStockCount,
     totalSupplierDebt,
+    treasuryBalances: treasurySummary.balances,
+    totalLiquidity: treasurySummary.totalLiquidity,
   };
 }
 
@@ -1443,8 +2181,13 @@ async function calculateProfitMetrics(monthFilter = 'all') {
   let cashSalesCount = 0;
   for (const s of cashSales) {
     if (!matchMonth(s.date || s.createdAt)) continue;
+    const itemCostFallback = (s.items || []).reduce(
+      (sum, it) => sum + ((Number(it.qty) || 1) * (Number(it.costPrice) || 0)),
+      0
+    );
+    const resolvedCost = s.totalCost !== undefined && s.totalCost !== null ? Number(s.totalCost) || 0 : itemCostFallback;
     cashSalesTotal += Number(s.totalAmount) || 0;
-    cashSalesCost += Number(s.totalCost) || 0;
+    cashSalesCost += resolvedCost;
     cashSalesCount++;
   }
 
@@ -1458,7 +2201,8 @@ async function calculateProfitMetrics(monthFilter = 'all') {
     const price = Number(p.price) || 0;
     if (price > 0) {
       shekekSalesTotal += price;
-      shekekSalesCost += Number(p.costTotal) || 0;
+      const fallbackProdCost = (Number(p.costPrice) || 0) * (Number(p.qty) || 1);
+      shekekSalesCost += p.costTotal !== undefined && p.costTotal !== null ? (Number(p.costTotal) || fallbackProdCost) : fallbackProdCost;
       shekekSalesCount++;
     } else if (price < 0) {
       shekekPaymentsCollected += Math.abs(price);
@@ -1513,6 +2257,264 @@ async function calculateProfitMetrics(monthFilter = 'all') {
   };
 }
 
+/**
+ * تقرير ميزانية المحل والمركز المالي والأرباح (Store Budget & Profit Dashboard Engine)
+ * يشمل جميع الفواتير (الرئيسية + الأرشيف)، يعتمد تكلفة الصنف المحفوظة وقت البيع،
+ * ويستبعد التحويلات الداخلية بين الخزائن من حسابات الأرباح والمصروفات.
+ */
+async function getStoreBudgetAndProfitReport({ dateFrom = '', dateTo = '' } = {}) {
+  const [customers, products, cashSales, inventory, financialEntries, purchases, treasurySummary] = await Promise.all([
+    getAllCustomers(),
+    getAllProducts(),
+    getAllCashSales(),
+    getAllInventory(),
+    getAllFinancialEntries(),
+    getAllPurchases(),
+    getTreasuryBalancesSummary(),
+  ]);
+
+  const inRange = (rawDate) => {
+    const d = String(rawDate || '').split('T')[0];
+    if (!d) return !dateFrom && !dateTo;
+    if (dateFrom && d < dateFrom) return false;
+    if (dateTo && d > dateTo) return false;
+    return true;
+  };
+
+  const customerMap = {};
+  for (const c of customers) customerMap[Number(c.id)] = c.name;
+
+  // 1. المركز المالي الحالي للمحل (قيمة المخزون بالتكلفة + السيولة + فلوس الشكك بالسوق)
+  let inventoryCostValue = 0;
+  let inventorySellValue = 0;
+  let inventoryTotalPieces = 0;
+  for (const item of inventory) {
+    const totalQty = Object.values(item.stockByWarehouse || {}).reduce((s, q) => s + Math.max(0, Number(q) || 0), 0);
+    inventoryTotalPieces += totalQty;
+    inventoryCostValue += totalQty * (Number(item.costPrice) || 0);
+    inventorySellValue += totalQty * (Number(item.sellPrice) || 0);
+  }
+
+  const treasuryBalances = treasurySummary.balances || { cash: 0, vodafone_cash: 0, instapay: 0 };
+  const totalLiquidity =
+    (Number(treasuryBalances.cash) || 0) +
+    (Number(treasuryBalances.vodafone_cash) || 0) +
+    (Number(treasuryBalances.instapay) || 0);
+
+  let marketReceivables = 0;
+  const debtByCustomer = {};
+  for (const p of products) {
+    const price = Number(p.price) || 0;
+    marketReceivables += price;
+    debtByCustomer[p.customerId] = (debtByCustomer[p.customerId] || 0) + price;
+  }
+  const activeDebtorsCount = Object.values(debtByCustomer).filter((v) => v > 0).length;
+
+  let supplierDebt = 0;
+  const supBalMap = {};
+  for (const pur of purchases) {
+    const sId = pur.supplierId;
+    if (pur.type === 'payment') {
+      supBalMap[sId] = (supBalMap[sId] || 0) - (Number(pur.paidAmount) || 0);
+    } else if (pur.type === 'sale_to_supplier') {
+      supBalMap[sId] = (supBalMap[sId] || 0) - ((Number(pur.totalAmount) || 0) - (Number(pur.paidAmount) || 0));
+    } else {
+      supBalMap[sId] = (supBalMap[sId] || 0) + ((Number(pur.totalAmount) || 0) - (Number(pur.paidAmount) || 0));
+    }
+  }
+  for (const bal of Object.values(supBalMap)) supplierDebt += Math.max(0, bal);
+
+  const totalStoreCapital = inventoryCostValue + totalLiquidity + marketReceivables;
+
+  // 2. حساب أرباح الفترة المحددة (كافة الفواتير: النشطة + الأرشيف)
+  let cashOnlySalesTotal = 0;
+  let vodafoneSalesTotal = 0;
+  let instapaySalesTotal = 0;
+  let directSalesTotal = 0; // cash + vodafone + instapay + partial paid part
+  let directSalesCogs = 0;
+  let activeInvoicesCount = 0;
+  let archivedInvoicesCount = 0;
+  let archivedSalesTotal = 0;
+
+  const profitInvoices = [];
+
+  for (const s of cashSales) {
+    const d = s.date || (s.createdAt ? s.createdAt.split('T')[0] : '');
+    if (!inRange(d)) continue;
+
+    const amount = Number(s.totalAmount) || 0;
+    const itemSnapshotCost = (s.items || []).reduce(
+      (sum, it) => sum + ((Number(it.qty) || 1) * (Number(it.costPrice) || 0)),
+      0
+    );
+    const cogs = s.totalCost !== undefined && s.totalCost !== null ? (Number(s.totalCost) || 0) : itemSnapshotCost;
+    const trId = normalizeTreasuryId(s.treasuryId || (s.paymentMethod === 'partial' ? 'cash' : s.paymentMethod));
+
+    directSalesTotal += amount;
+    directSalesCogs += cogs;
+
+    if (trId === 'vodafone_cash') vodafoneSalesTotal += amount;
+    else if (trId === 'instapay') instapaySalesTotal += amount;
+    else cashOnlySalesTotal += amount;
+
+    if (s.isArchived) {
+      archivedInvoicesCount++;
+      archivedSalesTotal += amount;
+    } else {
+      activeInvoicesCount++;
+    }
+
+    profitInvoices.push({
+      source: s.isArchived ? 'مؤرشف' : 'فاتورة بيع',
+      isArchived: Boolean(s.isArchived),
+      ref: s.invoiceNumber || `SLS-${s.id}`,
+      customerName: s.customerName || 'عميل نقدي',
+      paymentLabel: s.paymentMethod === 'partial' ? `جزئي (${getTreasuryAccountMeta(trId).shortName})` : getTreasuryAccountMeta(trId).shortName,
+      date: d,
+      saleAmount: amount,
+      costSnapshot: cogs,
+      profit: amount - cogs,
+      itemsSummary: (s.items || []).map((it) => `${it.name} ×${it.qty || 1}`).join('، '),
+    });
+  }
+
+  let shekekSalesTotal = 0;
+  let shekekCogs = 0;
+  let shekekInvoicesCount = 0;
+  let shekekCollections = 0;
+
+  for (const p of products) {
+    const d = p.date || (p.createdAt ? p.createdAt.split('T')[0] : '');
+    if (!inRange(d)) continue;
+
+    const price = Number(p.price) || 0;
+    if (price > 0) {
+      const snapUnitCost = Number(p.costPrice) || 0;
+      const snapTotalCost = p.costTotal !== undefined && p.costTotal !== null
+        ? (Number(p.costTotal) || 0)
+        : snapUnitCost * (Number(p.qty) || 1);
+
+      shekekSalesTotal += price;
+      shekekCogs += snapTotalCost;
+      shekekInvoicesCount++;
+
+      if (p.isArchived) {
+        archivedInvoicesCount++;
+        archivedSalesTotal += price;
+      } else {
+        activeInvoicesCount++;
+      }
+
+      profitInvoices.push({
+        source: p.isArchived ? 'شكك (مؤرشف)' : 'فاتورة شكك',
+        isArchived: Boolean(p.isArchived),
+        ref: `SHK-${p.id}`,
+        customerName: customerMap[Number(p.customerId)] || `عميل #${p.customerId}`,
+        paymentLabel: 'آجل / شكك',
+        date: d,
+        saleAmount: price,
+        costSnapshot: snapTotalCost,
+        profit: price - snapTotalCost,
+        itemsSummary: p.name || '-',
+      });
+    } else if (price < 0) {
+      shekekCollections += Math.abs(price);
+    }
+  }
+
+  profitInvoices.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+
+  const totalSales = directSalesTotal + shekekSalesTotal;
+  const totalCogs = directSalesCogs + shekekCogs;
+  const grossProfit = totalSales - totalCogs;
+
+  // 3. المصروفات اليومية والإيرادات الإضافية (التحويلات الداخلية مستبعدة تماماً)
+  let totalExpenses = 0;
+  let otherRevenues = 0;
+  const expenseRows = [];
+  const expenseByCategory = {};
+
+  for (const f of financialEntries) {
+    const d = f.date || (f.createdAt ? f.createdAt.split('T')[0] : '');
+    if (!inRange(d)) continue;
+    const amt = Number(f.amount) || 0;
+    if (f.entryType === 'revenue') {
+      otherRevenues += amt;
+    } else {
+      totalExpenses += amt;
+      const cat = String(f.category || 'مصروفات يومية').trim() || 'مصروفات يومية';
+      expenseByCategory[cat] = (expenseByCategory[cat] || 0) + amt;
+      expenseRows.push({
+        ...f,
+        date: d,
+        treasuryId: normalizeTreasuryId(f.treasuryId || 'cash'),
+      });
+    }
+  }
+
+  expenseRows.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+
+  // إحصاء التحويلات الداخلية للتأكيد فقط (محايدة ولا تدخل في الربح أو المصروف)
+  let internalTransfersCount = 0;
+  let internalTransfersVolume = 0;
+  for (const tr of treasurySummary.transactions || []) {
+    const d = String(tr.date || '').split('T')[0];
+    if (!inRange(d)) continue;
+    if (tr.type === 'transfer_out') {
+      internalTransfersCount++;
+      internalTransfersVolume += Number(tr.amount) || 0;
+    }
+  }
+
+  const netProfit = grossProfit - totalExpenses;
+  const netProfitIncludingOtherRev = grossProfit + otherRevenues - totalExpenses;
+
+  return {
+    dateFrom,
+    dateTo,
+    balanceSheet: {
+      inventoryCostValue,
+      inventorySellValue,
+      inventoryItemsCount: inventory.length,
+      inventoryTotalPieces,
+      treasuryBalances,
+      totalLiquidity,
+      marketReceivables,
+      activeDebtorsCount,
+      supplierDebt,
+      totalStoreCapital,
+      netCapitalAfterSuppliers: totalStoreCapital - supplierDebt,
+    },
+    profitAndLoss: {
+      totalSales,
+      directSalesTotal,
+      cashOnlySalesTotal,
+      vodafoneSalesTotal,
+      instapaySalesTotal,
+      shekekSalesTotal,
+      shekekCollections,
+      totalCogs,
+      grossProfit,
+      grossMarginPct: totalSales > 0 ? Math.round((grossProfit / totalSales) * 1000) / 10 : 0,
+      totalExpenses,
+      otherRevenues,
+      netProfit,
+      netProfitIncludingOtherRev,
+      netMarginPct: totalSales > 0 ? Math.round((netProfit / totalSales) * 1000) / 10 : 0,
+      activeInvoicesCount,
+      archivedInvoicesCount,
+      archivedSalesTotal,
+      totalInvoicesCount: activeInvoicesCount + archivedInvoicesCount,
+      shekekInvoicesCount,
+      internalTransfersCount,
+      internalTransfersVolume,
+    },
+    expenseRows,
+    expenseByCategory,
+    profitInvoices,
+  };
+}
+
 // --------------------------------------------------------------------------
 // النسخ الاحتياطي والاستعادة الكاملة (Backup & Restore v2)
 // --------------------------------------------------------------------------
@@ -1529,6 +2531,7 @@ const ALL_BACKUP_STORES = [
   'cashSales',
   'financialEntries',
   'settings',
+  'treasuryTransactions',
 ];
 
 async function exportDatabase() {
@@ -1770,55 +2773,98 @@ async function seedInitialDemoData() {
     notes: 'زيوت شل وفلاتر مان',
   });
 
-  await addToStore('purchases', {
-    type: 'invoice',
-    invoiceNumber: 'PUR-1001',
+  // 3b. أرصدة افتتاحية مبدئية للخزائن (لا تؤثر على تقارير الأرباح والمبيعات)
+  await addTreasuryTransaction({
+    treasuryId: 'cash',
+    direction: 'in',
+    type: 'opening_in',
+    amount: 25000,
+    date: `${prevMonth}-01`,
+    title: 'رصيد افتتاحي للخزنة الرئيسية (كاش)',
+    notes: 'عهدة افتتاحية لنشاط المحل',
+  });
+  await addTreasuryTransaction({
+    treasuryId: 'vodafone_cash',
+    direction: 'in',
+    type: 'opening_in',
+    amount: 4500,
+    date: `${prevMonth}-01`,
+    title: 'رصيد افتتاحي لمحفظة فودافون كاش',
+    notes: 'رصيد بدء التشغيل بالمحفظة',
+  });
+  await addTreasuryTransaction({
+    treasuryId: 'instapay',
+    direction: 'in',
+    type: 'opening_in',
+    amount: 6000,
+    date: `${prevMonth}-01`,
+    title: 'رصيد افتتاحي لحساب إنستا باي',
+    notes: 'رصيد بدء التشغيل بالحساب',
+  });
+
+  await addPurchaseInvoice({
     supplierId: sup1.id,
     supplierName: sup1.name,
     warehouseId: subWhId,
     warehouseName: warehouses[1] ? warehouses[1].name : 'المخزن',
     date: `${curMonth}-03`,
+    invoiceNumber: 'PUR-1001',
     items: [
       { inventoryId: createdInv[0].id, name: createdInv[0].name, qty: 4, unitCost: 3200, unitSell: 4200 },
       { inventoryId: createdInv[3].id, name: createdInv[3].name, qty: 2, unitCost: 5100, unitSell: 6800 },
     ],
-    totalAmount: 23000,
     paidAmount: 15000,
-    remainingAmount: 8000,
+    treasuryId: 'cash',
     notes: 'توريد بضاعة للمخزن',
-    createdAt: new Date().toISOString(),
   });
 
-  // 4. مبيعات نقدية ومصروفات وإيرادات نموذجية
-  await addToStore('cashSales', {
+  // 4. مبيعات فورية (كاش / فودافون كاش / إنستا باي) ومصروفات وإيرادات نموذجية
+  await addCashSale({
     invoiceNumber: 'SLS-2001',
     customerName: 'عميل نقدي - طريق السويس',
     warehouseId: mainWhId,
     warehouseName: warehouses[0] ? warehouses[0].name : 'المحل الرئيسي',
     date: `${curMonth}-06`,
+    paymentMethod: 'vodafone_cash',
     items: [
       { inventoryId: createdInv[2].id, name: createdInv[2].name, qty: 2, unitPrice: 1800, costPrice: 1300 },
       { inventoryId: createdInv[7].id, name: createdInv[7].name, qty: 2, unitPrice: 2150, costPrice: 1650 },
     ],
-    totalAmount: 7900,
-    totalCost: 5900,
-    notes: 'بيع نقدي من المحل الرئيسي',
-    createdAt: new Date().toISOString(),
+    notes: 'تحصيل فودافون كاش من المحل الرئيسي',
   });
 
-  await addToStore('cashSales', {
+  await addCashSale({
+    invoiceNumber: 'SLS-2002',
+    customerName: 'شركة النقل السريع - إنستا باي',
+    warehouseId: mainWhId,
+    warehouseName: warehouses[0] ? warehouses[0].name : 'المحل الرئيسي',
+    date: `${curMonth}-10`,
+    paymentMethod: 'instapay',
+    items: [
+      { inventoryId: createdInv[6].id, name: createdInv[6].name, qty: 1, unitPrice: 4900, costPrice: 3700 },
+    ],
+    notes: 'تحويل فوري عبر إنستا باي',
+  });
+
+  await addCashSale({
     invoiceNumber: 'SLS-1988',
     customerName: 'عميل نقدي - ورشة السلام',
     warehouseId: mainWhId,
     warehouseName: warehouses[0] ? warehouses[0].name : 'المحل الرئيسي',
     date: `${prevMonth}-19`,
+    paymentMethod: 'cash',
     items: [
       { inventoryId: createdInv[0].id, name: createdInv[0].name, qty: 2, unitPrice: 4200, costPrice: 3200 },
     ],
-    totalAmount: 8400,
-    totalCost: 6400,
-    notes: 'مبيعات الشهر السابق',
-    createdAt: new Date().toISOString(),
+    notes: 'مبيعات الشهر السابق نقدي',
+  });
+
+  await transferBetweenTreasuries({
+    fromTreasuryId: 'vodafone_cash',
+    toTreasuryId: 'cash',
+    amount: 3000,
+    date: `${curMonth}-11`,
+    notes: 'سحب سيولة من محفظة فودافون كاش وإيداعها بالخزنة الرئيسية',
   });
 
   await addFinancialEntry({
@@ -1826,6 +2872,7 @@ async function seedInitialDemoData() {
     title: 'إيجار المحل والمخزن',
     amount: 4500,
     category: 'إيجارات',
+    treasuryId: 'cash',
     date: `${curMonth}-01`,
     notes: 'إيجار شهري',
   });
@@ -1834,6 +2881,7 @@ async function seedInitialDemoData() {
     title: 'كهرباء ونثريات وتشغيل',
     amount: 1200,
     category: 'فواتير وتشغيل',
+    treasuryId: 'cash',
     date: `${curMonth}-08`,
     notes: '',
   });
@@ -1842,6 +2890,7 @@ async function seedInitialDemoData() {
     title: 'إيجار ومصروفات الشهر السابق',
     amount: 5200,
     category: 'إيجارات',
+    treasuryId: 'cash',
     date: `${prevMonth}-02`,
     notes: '',
   });
@@ -1850,6 +2899,7 @@ async function seedInitialDemoData() {
     title: 'عمولة تركيب وتوصيل قطع غيار',
     amount: 1600,
     category: 'خدمات وعمولات',
+    treasuryId: 'cash',
     date: `${curMonth}-11`,
     notes: '',
   });
@@ -1858,6 +2908,7 @@ async function seedInitialDemoData() {
     title: 'بيع خردة وقطع مستبدلة',
     amount: 950,
     category: 'إيرادات متنوعة',
+    treasuryId: 'cash',
     date: `${prevMonth}-21`,
     notes: '',
   });

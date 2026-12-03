@@ -7,6 +7,7 @@
 
 const CustomerProducts = {
   currentCustomerId: null,
+  currentCustomerName: '',
   tableSearchQuery: '',
 
   /**
@@ -608,6 +609,8 @@ const CustomerProducts = {
         return;
       }
 
+      this.currentCustomerName = customer.name || '';
+
       // جلب جميع الأصناف والمعاملات لحساب الملخص المالي
       const allProducts = await getProductsByCustomer(customerId);
       let totalPurchases = 0;
@@ -797,14 +800,16 @@ const CustomerProducts = {
         const formattedDate = UI.formatDate(prod.date || prod.createdAt);
 
         if (isPayment) {
+          const tMeta = getTreasuryAccountMeta(prod.treasuryId || 'cash');
           return `
             <tr id="productRow_${prod.id}" style="background-color: #f0fdf4;">
               <td style="font-weight: 700; font-family: var(--font-numeric); color: var(--text-muted);">${index + 1}</td>
               <td>
-                <div style="display: flex; align-items: center; gap: 8px;">
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                   <span class="badge" style="background: #dcfce7; color: #166534; font-size: 0.8rem; padding: 2px 8px; border-radius: 4px; font-weight: 700;">
-                    💵 سداد دفعة نقدية
+                    💵 سداد دفعة
                   </span>
+                  <span class="treasury-pill treasury-pill-${tMeta.id}">${tMeta.icon} ${UI.escapeHtml(tMeta.shortName)}</span>
                   <span style="font-weight: 700; font-size: 0.95rem; color: #166534;">
                     ${UI.escapeHtml(prod.name)}
                   </span>
@@ -957,6 +962,9 @@ const CustomerProducts = {
       await this.renderCustomerHeader(this.currentCustomerId);
       await this.renderCustomerProducts(this.currentCustomerId);
       await Dashboard.render();
+      if (typeof Budget !== 'undefined' && Auth.isManager()) {
+        await Budget.render();
+      }
     } catch (err) {
       UI.setButtonLoading(submitBtn, false);
       console.error('Error saving customer product:', err);
@@ -1059,6 +1067,12 @@ const CustomerProducts = {
         await this.renderCustomerProducts(this.currentCustomerId);
       }
       await Dashboard.render();
+      if (typeof Treasuries !== 'undefined' && Auth.isManager()) {
+        await Treasuries.render();
+      }
+      if (typeof Budget !== 'undefined' && Auth.isManager()) {
+        await Budget.render();
+      }
     } catch (err) {
       UI.setButtonLoading(submitBtn, false);
       console.error('Error updating product:', err);
@@ -1080,6 +1094,11 @@ const CustomerProducts = {
       dateInput.value = UI.getTodayDate();
     }
 
+    const treasurySelect = document.getElementById('paymentTreasuryId');
+    if (treasurySelect) {
+      treasurySelect.value = 'cash';
+    }
+
     UI.openModal('addPaymentModal');
 
     setTimeout(() => {
@@ -1089,7 +1108,7 @@ const CustomerProducts = {
   },
 
   /**
-   * حفظ دفعة السداد النقدي في حساب العميل
+   * حفظ دفعة السداد في حساب العميل والخزنة / المحفظة المحددة
    */
   async handleSavePaymentSubmit() {
     if (this._isSaving) return;
@@ -1099,13 +1118,16 @@ const CustomerProducts = {
     }
 
     const amountInput = document.getElementById('paymentAmount');
+    const treasurySelect = document.getElementById('paymentTreasuryId');
     const noteInput = document.getElementById('paymentNotes') || document.getElementById('paymentNote');
     const dateInput = document.getElementById('paymentDate');
     const submitBtn = document.getElementById('savePaymentBtn');
 
     const rawAmount = amountInput ? amountInput.value : '';
     const amount = UI.parseNumber ? UI.parseNumber(rawAmount) : (parseFloat(rawAmount) || 0);
-    const note = (noteInput ? noteInput.value : '').trim() || 'سداد دفعة نقدية';
+    const treasuryId = normalizeTreasuryId(treasurySelect ? treasurySelect.value : 'cash');
+    const tMeta = getTreasuryAccountMeta(treasuryId);
+    const note = (noteInput ? noteInput.value : '').trim() || `سداد دفعة (${tMeta.shortName})`;
     const date = (dateInput && dateInput.value) ? dateInput.value : UI.getTodayDate();
 
     if (amount <= 0) {
@@ -1118,23 +1140,31 @@ const CustomerProducts = {
     try {
       UI.setButtonLoading(submitBtn, true);
 
-      // يتم حفظ الدفعة بقيمة سالبة لخصمها تلقائياً من إجمالي المديونية في IndexedDB
+      // يتم حفظ الدفعة بقيمة سالبة لخصمها من المديونية وإضافتها إلى الخزنة/المحفظة المختارة
       await addProduct({
         customerId: this.currentCustomerId,
+        customerName: this.currentCustomerName || `عميل #${this.currentCustomerId}`,
         name: note,
         price: -Math.abs(amount),
         date,
         type: 'payment',
+        treasuryId,
       });
 
       UI.setButtonLoading(submitBtn, false);
       UI.closeModal('addPaymentModal');
-      UI.showToast(`تم تسجيل سداد دفعة بقيمة ${UI.formatCurrency(amount)} بنجاح 💵`, 'success');
+      UI.showToast(`تم تسجيل سداد ${UI.formatCurrency(amount)} وإيداعه في ${tMeta.shortName} ✅`, 'success');
 
-      // تحديث بيانات العميل والجدول والداشبورد
+      // تحديث بيانات العميل والجدول والداشبورد والخزائن
       await this.renderCustomerHeader(this.currentCustomerId);
       await this.renderCustomerProducts(this.currentCustomerId);
       await Dashboard.render();
+      if (typeof Treasuries !== 'undefined' && Auth.isManager()) {
+        await Treasuries.render();
+      }
+      if (typeof Budget !== 'undefined' && Auth.isManager()) {
+        await Budget.render();
+      }
     } catch (err) {
       UI.setButtonLoading(submitBtn, false);
       console.error('Error saving payment:', err);
@@ -1166,13 +1196,16 @@ const CustomerProducts = {
     }
 
     const amountInput = document.getElementById('directPayAmount');
+    const treasurySelect = document.getElementById('directPayTreasuryId');
     const noteInput = document.getElementById('directPayNotes');
     const dateInput = document.getElementById('directPayDate');
     const submitBtn = document.getElementById('directPaySubmitBtn');
 
     const rawAmount = amountInput ? amountInput.value : '';
     const amount = UI.parseNumber ? UI.parseNumber(rawAmount) : (parseFloat(rawAmount) || 0);
-    const note = (noteInput && noteInput.value.trim()) ? noteInput.value.trim() : 'سداد دفعة نقدية من الحساب';
+    const treasuryId = normalizeTreasuryId(treasurySelect ? treasurySelect.value : 'cash');
+    const tMeta = getTreasuryAccountMeta(treasuryId);
+    const note = (noteInput && noteInput.value.trim()) ? noteInput.value.trim() : `سداد دفعة (${tMeta.shortName})`;
     const date = (dateInput && dateInput.value) ? dateInput.value : UI.getTodayDate();
 
     if (amount <= 0) {
@@ -1185,13 +1218,15 @@ const CustomerProducts = {
     try {
       UI.setButtonLoading(submitBtn, true);
 
-      // حفظ الدفعة بقيمة سالبة لخصمها مباشرة من إجمالي مديونية العميل
+      // حفظ الدفعة بقيمة سالبة لخصمها مباشرة من إجمالي مديونية العميل وإضافتها للخزنة/المحفظة المختارة
       await addProduct({
         customerId: this.currentCustomerId,
+        customerName: this.currentCustomerName || `عميل #${this.currentCustomerId}`,
         name: note,
         price: -Math.abs(amount),
         date,
         type: 'payment',
+        treasuryId,
       });
 
       UI.setButtonLoading(submitBtn, false);
@@ -1201,12 +1236,18 @@ const CustomerProducts = {
         amountInput.value = '';
       }
 
-      UI.showToast(`تم خصم وتسجيل دفعة مسددة بقيمة ${UI.formatCurrency(amount)} بنجاح 💵`, 'success');
+      UI.showToast(`تم تسجيل سداد ${UI.formatCurrency(amount)} في ${tMeta.shortName} بنجاح ✅`, 'success');
 
-      // تحديث شاشة العميل والملخص المالي والجدول والداشبورد
+      // تحديث شاشة العميل والملخص المالي والجدول والداشبورد والخزائن
       await this.renderCustomerHeader(this.currentCustomerId);
       await this.renderCustomerProducts(this.currentCustomerId);
       await Dashboard.render();
+      if (typeof Treasuries !== 'undefined' && Auth.isManager()) {
+        await Treasuries.render();
+      }
+      if (typeof Budget !== 'undefined' && Auth.isManager()) {
+        await Budget.render();
+      }
     } catch (err) {
       UI.setButtonLoading(submitBtn, false);
       console.error('Error saving direct payment:', err);
@@ -1245,12 +1286,18 @@ const CustomerProducts = {
       await deleteProduct(productId);
       UI.showToast(`تم حذف "${name}" بنجاح`, 'success');
 
-      // تحديث شاشة العميل والداشبورد
+      // تحديث شاشة العميل والداشبورد والخزائن
       if (this.currentCustomerId) {
         await this.renderCustomerHeader(this.currentCustomerId);
         await this.renderCustomerProducts(this.currentCustomerId);
       }
       await Dashboard.render();
+      if (typeof Treasuries !== 'undefined' && Auth.isManager()) {
+        await Treasuries.render();
+      }
+      if (typeof Budget !== 'undefined' && Auth.isManager()) {
+        await Budget.render();
+      }
     } catch (err) {
       console.error('Error deleting product:', err);
       UI.showToast('حدث خطأ أثناء حذف الصنف', 'error');

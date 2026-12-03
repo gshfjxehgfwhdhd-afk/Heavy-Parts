@@ -72,7 +72,10 @@ const Backup = {
       setTxt('backupCustCount', `${(data.customers || []).length} عميل`);
       setTxt('backupProdCount', `${(data.products || []).length} معاملة شكك`);
       setTxt('backupInvCount', `${(data.inventory || []).length} صنف (${(data.warehouses || []).length} مخازن)`);
-      setTxt('backupPurCount', `${(data.purchases || []).length} فاتورة/سداد · ${(data.cashSales || []).length} بيع نقدي`);
+      setTxt(
+        'backupPurCount',
+        `${(data.purchases || []).length} فاتورة/سداد · ${(data.cashSales || []).length} بيع · ${(data.treasuryTransactions || []).length} حركة خزينة`
+      );
       setTxt('backupCurrentDate', UI.formatDate(UI.getTodayDate()));
 
       const alertLimitInput = document.getElementById('settingSupplierAlertLimit');
@@ -349,6 +352,8 @@ const Backup = {
         await Warehouses.render();
         await Suppliers.render();
         await Reports.render();
+        if (typeof Treasuries !== 'undefined') await Treasuries.render();
+        if (typeof Budget !== 'undefined' && Auth.isManager()) await Budget.render();
         Auth.settings = await getAuthSettings();
         Auth.applyRolePermissions();
       } catch (err) {
@@ -382,6 +387,8 @@ const Backup = {
       await Warehouses.render();
       await Suppliers.render();
       await Reports.render();
+      if (typeof Treasuries !== 'undefined') await Treasuries.render();
+      if (typeof Budget !== 'undefined' && Auth.isManager()) await Budget.render();
     } catch (err) {
       console.error('Error seeding demo data:', err);
       UI.showToast('حدث خطأ أثناء إضافة البيانات النموذجية', 'error');
@@ -418,6 +425,8 @@ const Backup = {
       await Warehouses.render();
       await Suppliers.render();
       await Reports.render();
+      if (typeof Treasuries !== 'undefined') await Treasuries.render();
+      if (typeof Budget !== 'undefined' && Auth.isManager()) await Budget.render();
 
       App.navigateTo('dashboard');
     } catch (err) {

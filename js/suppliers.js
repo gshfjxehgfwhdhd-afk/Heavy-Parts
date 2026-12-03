@@ -88,6 +88,8 @@ const Suppliers = {
     await this.renderSummaryStats();
     await this.renderSuppliersAlerts();
     await this.renderSuppliersList();
+    if (typeof Dashboard !== 'undefined') await Dashboard.render();
+    if (typeof Treasuries !== 'undefined' && Auth.isManager()) await Treasuries.render();
   },
 
   async renderSummaryStats() {
@@ -622,11 +624,14 @@ const Suppliers = {
     if (this._isSaving || !this.currentSupplierId || !this._detailReportCache) return;
 
     const amountEl = document.getElementById('directSupPayAmount');
+    const treasuryEl = document.getElementById('directSupPayTreasuryId');
     const notesEl = document.getElementById('directSupPayNotes');
     const dateEl = document.getElementById('directSupPayDate');
 
     const amount = UI.parseNumber(amountEl ? amountEl.value : 0);
-    const notes = (notesEl ? notesEl.value : '').trim() || 'سداد دفعة نقدية للمورد';
+    const treasuryId = normalizeTreasuryId(treasuryEl ? treasuryEl.value : 'cash');
+    const tMeta = getTreasuryAccountMeta(treasuryId);
+    const notes = (notesEl ? notesEl.value : '').trim() || `سداد دفعة للمورد (${tMeta.shortName})`;
     const date = (dateEl && dateEl.value) ? dateEl.value : UI.getTodayDate();
 
     if (amount <= 0) {
@@ -643,10 +648,11 @@ const Suppliers = {
         amount,
         date,
         notes,
+        treasuryId,
       });
 
       if (amountEl) amountEl.value = '';
-      UI.showToast(`تم تسجيل سداد ${UI.formatCurrency(amount)} للمورد بنجاح`, 'success');
+      UI.showToast(`تم تسجيل سداد ${UI.formatCurrency(amount)} للمورد من ${tMeta.shortName} بنجاح`, 'success');
       await this.refreshActiveViews();
     } finally {
       this._isSaving = false;
@@ -767,6 +773,8 @@ const Suppliers = {
     document.getElementById('purDate').value = UI.getTodayDate();
     document.getElementById('purInvoiceNumber').value = `PUR-${Date.now().toString().slice(-5)}`;
     document.getElementById('purPaidAmount').value = 0;
+    const purTrEl = document.getElementById('purTreasuryId');
+    if (purTrEl) purTrEl.value = 'cash';
     document.getElementById('purNotes').value = '';
 
     this.purchaseDraftItems = [
@@ -894,6 +902,8 @@ const Suppliers = {
     const date = document.getElementById('purDate').value || UI.getTodayDate();
     const invoiceNumber = document.getElementById('purInvoiceNumber').value;
     const paidAmount = UI.parseNumber(document.getElementById('purPaidAmount').value);
+    const treasuryEl = document.getElementById('purTreasuryId');
+    const treasuryId = normalizeTreasuryId(treasuryEl ? treasuryEl.value : 'cash');
     const notes = document.getElementById('purNotes').value;
 
     const validItems = this.purchaseDraftItems.filter((it) => (it.name || '').trim() && Number(it.qty) > 0);
@@ -916,6 +926,7 @@ const Suppliers = {
         invoiceNumber,
         items: validItems,
         paidAmount,
+        treasuryId,
         notes,
       });
 
@@ -956,6 +967,8 @@ const Suppliers = {
     document.getElementById('supSaleDate').value = UI.getTodayDate();
     document.getElementById('supSaleInvoiceNumber').value = `SUP-SLS-${Date.now().toString().slice(-5)}`;
     document.getElementById('supSalePaidAmount').value = 0;
+    const supSaleTrEl = document.getElementById('supSaleTreasuryId');
+    if (supSaleTrEl) supSaleTrEl.value = 'cash';
     document.getElementById('supSaleNotes').value = 'مرتجع / بيع بضاعة للمورد';
 
     this.supplierSaleDraftItems = [
@@ -1070,6 +1083,8 @@ const Suppliers = {
     const date = document.getElementById('supSaleDate').value || UI.getTodayDate();
     const invoiceNumber = document.getElementById('supSaleInvoiceNumber').value;
     const paidAmount = UI.parseNumber(document.getElementById('supSalePaidAmount').value);
+    const treasuryEl = document.getElementById('supSaleTreasuryId');
+    const treasuryId = normalizeTreasuryId(treasuryEl ? treasuryEl.value : 'cash');
     const notes = document.getElementById('supSaleNotes').value;
 
     const validItems = this.supplierSaleDraftItems.filter((it) => (it.name || '').trim() && Number(it.qty) > 0);
@@ -1092,6 +1107,7 @@ const Suppliers = {
         invoiceNumber,
         items: validItems,
         paidAmount,
+        treasuryId,
         notes,
       });
 
@@ -1116,6 +1132,8 @@ const Suppliers = {
     document.getElementById('supPaySupplierId').value = supplierId;
     document.getElementById('supPaySupplierNameLabel').textContent = resolvedName || 'المورد';
     document.getElementById('supPayAmount').value = '';
+    const trEl = document.getElementById('supPayTreasuryId');
+    if (trEl) trEl.value = 'cash';
     document.getElementById('supPayDate').value = UI.getTodayDate();
     document.getElementById('supPayNotes').value = 'سداد دفعة نقدية للمورد';
     UI.openModal('supplierPaymentModal');
@@ -1126,6 +1144,9 @@ const Suppliers = {
     const supplierId = document.getElementById('supPaySupplierId').value;
     const supplierName = document.getElementById('supPaySupplierNameLabel').textContent;
     const amount = UI.parseNumber(document.getElementById('supPayAmount').value);
+    const treasuryEl = document.getElementById('supPayTreasuryId');
+    const treasuryId = normalizeTreasuryId(treasuryEl ? treasuryEl.value : 'cash');
+    const tMeta = getTreasuryAccountMeta(treasuryId);
     const date = document.getElementById('supPayDate').value || UI.getTodayDate();
     const notes = document.getElementById('supPayNotes').value;
 
@@ -1136,9 +1157,9 @@ const Suppliers = {
 
     this._isSaving = true;
     try {
-      await addSupplierPayment({ supplierId, supplierName, amount, date, notes });
+      await addSupplierPayment({ supplierId, supplierName, amount, date, notes, treasuryId });
       UI.closeModal('supplierPaymentModal');
-      UI.showToast(`تم تسجيل سداد ${UI.formatCurrency(amount)} للمورد بنجاح`, 'success');
+      UI.showToast(`تم تسجيل سداد ${UI.formatCurrency(amount)} للمورد من ${tMeta.shortName} بنجاح`, 'success');
       await this.refreshActiveViews();
     } finally {
       this._isSaving = false;

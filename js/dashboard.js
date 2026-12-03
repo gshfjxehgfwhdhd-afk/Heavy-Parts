@@ -68,6 +68,16 @@ const Dashboard = {
         supDebtEl.textContent = UI.formatCurrency(stats.totalSupplierDebt || 0);
       }
 
+      const tb = stats.treasuryBalances || {};
+      const dashCashEl = document.getElementById('dashTreasuryCash');
+      const dashVfEl = document.getElementById('dashTreasuryVodafone');
+      const dashIpEl = document.getElementById('dashTreasuryInstapay');
+      const dashTotEl = document.getElementById('dashTreasuryTotal');
+      if (dashCashEl) dashCashEl.textContent = UI.formatCurrency(tb.cash || 0);
+      if (dashVfEl) dashVfEl.textContent = UI.formatCurrency(tb.vodafone_cash || 0);
+      if (dashIpEl) dashIpEl.textContent = UI.formatCurrency(tb.instapay || 0);
+      if (dashTotEl) dashTotEl.textContent = UI.formatCurrency(stats.totalLiquidity || 0);
+
       await this.renderProductAlerts();
       await this.renderTopDebtors();
     } catch (err) {
