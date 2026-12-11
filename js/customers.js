@@ -24,7 +24,7 @@ const Customers = {
     this.debtFilter = filter;
     
     // تحديث شكل الأزرار
-    document.querySelectorAll('.filter-chip').forEach((btn) => {
+    document.querySelectorAll('#customersDebtFilterChips .filter-chip').forEach((btn) => {
       if (btn.getAttribute('data-filter') === filter) {
         btn.classList.add('active');
       } else {

@@ -750,6 +750,9 @@ const Warehouses = {
       UI.closeModal('addWarehouseModal');
       UI.showToast(`تم إنشاء مخزن "${name}" بنجاح`, 'success');
       await this.render();
+    } catch (err) {
+      console.error('Error adding warehouse:', err);
+      UI.showToast((err && err.message) || 'تعذر إنشاء المخزن', 'error');
     } finally {
       this._isSaving = false;
     }
@@ -876,6 +879,9 @@ const Warehouses = {
       if (typeof Budget !== 'undefined' && Auth.isManager()) {
         await Budget.render();
       }
+    } catch (err) {
+      console.error('Error saving inventory item:', err);
+      UI.showToast((err && err.message) || 'تعذر حفظ بيانات الصنف', 'error');
     } finally {
       this._isSaving = false;
     }

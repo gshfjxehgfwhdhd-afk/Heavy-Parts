@@ -94,7 +94,9 @@ const Suppliers = {
     await this.renderSuppliersList();
     await this.renderGlobalInvoicesRegister();
     if (typeof Dashboard !== 'undefined') await Dashboard.render();
+    if (typeof Warehouses !== 'undefined' && Auth.isManager()) await Warehouses.render();
     if (typeof Treasuries !== 'undefined' && Auth.isManager()) await Treasuries.render();
+    if (typeof Budget !== 'undefined' && Auth.isManager()) await Budget.render();
     if (typeof Archive !== 'undefined') await Archive.render();
   },
 
@@ -128,9 +130,9 @@ const Suppliers = {
 
     if (overLimit.length === 0) {
       container.innerHTML = `
-        <div class="card" style="margin-bottom: 0; border: 1px solid #bbf7d0; background: #f0fdf4;">
+        <div class="card alert-banner-ok" style="margin-bottom: 0;">
           <div class="card-body" style="padding: 12px 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
-            <div style="font-size: 0.92rem; font-weight: 700; color: #166534;">
+            <div class="alert-banner-ok-text">
               ✓ جميع الموردين ضمن حد التنبيه المحدد (<span class="tabular-num">${UI.formatCurrency(alertLimit)}</span>)
             </div>
             <button type="button" class="btn btn-secondary btn-sm" onclick="App.navigateTo('backup')">⚙️ تعديل حد التنبيه</button>
@@ -146,7 +148,7 @@ const Suppliers = {
         const excess = rem - alertLimit;
         return `
           <tr>
-            <td class="tabular-num" style="font-weight: 900; color: #b91c1c;">#${idx + 1}</td>
+            <td class="tabular-num text-danger-strong">#${idx + 1}</td>
             <td>
               <a href="#supplier/${s.id}" onclick="event.preventDefault(); App.navigateToSupplier(${s.id});" style="font-weight: 800; color: var(--text-primary); text-decoration: underline;">
                 ${UI.escapeHtml(s.name)}
@@ -156,7 +158,7 @@ const Suppliers = {
               </div>
             </td>
             <td class="table-amount tabular-num" style="color: var(--danger); font-size: 1.05rem;">${UI.formatCurrency(rem)}</td>
-            <td class="table-amount tabular-num" style="color: #b91c1c; font-size: 0.9rem;">+ ${UI.formatCurrency(excess)}</td>
+            <td class="table-amount tabular-num text-danger-strong" style="font-size: 0.9rem;">+ ${UI.formatCurrency(excess)}</td>
             <td>
               <div class="table-actions">
                 <button class="btn btn-success btn-sm" onclick="Suppliers.openSupplierPaymentModal(${s.id})">💵 سداد الآن</button>
@@ -169,14 +171,14 @@ const Suppliers = {
       .join('');
 
     container.innerHTML = `
-      <div class="card" style="margin-bottom: 0; border: 1px solid #fecaca;">
-        <div class="card-header" style="background: #fef2f2; border-bottom: 1px solid #fecaca; padding: 14px 20px;">
+      <div class="card alert-card-danger" style="margin-bottom: 0;">
+        <div class="card-header alert-card-danger-header">
           <div>
-            <div class="card-title" style="color: #991b1b;">
+            <div class="card-title alert-card-danger-title">
               <span>🔔</span>
               <span>تنبيهات أولويات السداد (${overLimit.length} مورد تجاوزوا حد ${UI.formatCurrency(alertLimit)})</span>
             </div>
-            <div style="font-size: 0.82rem; color: #7f1d1d; margin-top: 2px;">
+            <div class="alert-card-danger-sub">
               مرتبة من الأعلى مديونية إلى الأقل لتسهيل ترتيب أولويات السداد
             </div>
           </div>
@@ -241,7 +243,7 @@ const Suppliers = {
         const remColor = rem > 0 ? 'var(--danger)' : 'var(--success)';
 
         return `
-          <div class="customer-card" style="${isOverLimit ? 'border-color: #fca5a5;' : ''}">
+          <div class="customer-card ${isOverLimit ? 'customer-card-overlimit' : ''}">
             <div>
               <div class="customer-card-header">
                 <div>
@@ -251,13 +253,13 @@ const Suppliers = {
                 </div>
               </div>
 
-              <div class="customer-card-debt-box" style="margin-top: 14px; ${isOverLimit ? 'background: #fef2f2; border-color: #fecaca;' : ''}">
+              <div class="customer-card-debt-box ${isOverLimit ? 'debt-box-danger' : ''}" style="margin-top: 14px;">
                 <span class="customer-debt-label">${remLabel}</span>
                 <span class="customer-debt-amount" style="color: ${remColor};">
                   ${UI.formatCurrency(Math.abs(rem))}
                 </span>
               </div>
-              ${isOverLimit ? `<div style="margin-top: 6px; font-size: 0.78rem; font-weight: 800; color: #b91c1c;">⚠️ تجاوز حد التنبيه (${UI.formatCurrency(alertLimit)})</div>` : ''}
+              ${isOverLimit ? `<div class="text-danger-strong" style="margin-top: 6px; font-size: 0.78rem;">⚠️ تجاوز حد التنبيه (${UI.formatCurrency(alertLimit)})</div>` : ''}
             </div>
 
             <div style="display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border-light); padding-top: 12px;">
@@ -479,13 +481,13 @@ const Suppliers = {
 
         if (type === 'payment') {
           return `
-            <tr style="background: #f0fdf4;">
+            <tr class="row-tint-payment">
               <td class="tabular-num" style="font-weight: 700; color: var(--text-muted);">${idx + 1}</td>
               <td>
-                <div style="font-weight: 800; color: #166534;">💵 سداد دفعة نقدية</div>
+                <div class="row-tint-payment-title">💵 سداد دفعة نقدية</div>
                 <div class="tabular-num" style="font-size: 0.78rem; color: var(--text-muted);">${UI.escapeHtml(r.invoiceNumber)}</div>
               </td>
-              <td style="font-weight: 600; color: #166534;">${UI.escapeHtml(r.notes || 'سداد دفعة للمورد')}</td>
+              <td class="row-tint-payment-sub">${UI.escapeHtml(r.notes || 'سداد دفعة للمورد')}</td>
               <td class="tabular-num">${UI.formatDate(r.date)}</td>
               <td class="table-amount">-</td>
               <td class="table-amount" style="color: var(--success);">- ${UI.formatCurrency(r.paidAmount)}</td>
@@ -508,14 +510,14 @@ const Suppliers = {
         if (type === 'sale_to_supplier') {
           const deduction = (Number(r.totalAmount) || 0) - (Number(r.paidAmount) || 0);
           return `
-            <tr style="background: #eff6ff;">
+            <tr class="row-tint-info">
               <td class="tabular-num" style="font-weight: 700; color: var(--text-muted);">${idx + 1}</td>
               <td>
-                <div style="font-weight: 800; color: #1e40af;">📤 بيع / مرتجع للمورد</div>
+                <div class="row-tint-info-title">📤 بيع / مرتجع للمورد</div>
                 <div class="tabular-num" style="font-size: 0.78rem; color: var(--text-muted);">${UI.escapeHtml(r.invoiceNumber)}</div>
               </td>
               <td>
-                <div style="font-size: 0.8rem; color: #1e40af; font-weight: 700; margin-bottom: 4px;">من مخزن: ${UI.escapeHtml(r.warehouseName || '-')}</div>
+                <div class="row-tint-info-sub" style="margin-bottom: 4px;">من مخزن: ${UI.escapeHtml(r.warehouseName || '-')}</div>
                 ${itemsListHtml || '<span style="color: var(--text-muted);">-</span>'}
                 ${r.notes ? `<div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 4px;">📝 ${UI.escapeHtml(r.notes)}</div>` : ''}
               </td>
@@ -679,6 +681,9 @@ const Suppliers = {
       if (amountEl) amountEl.value = '';
       UI.showToast(`تم تسجيل سداد ${UI.formatCurrency(amount)} للمورد من ${tMeta.shortName} بنجاح`, 'success');
       await this.refreshActiveViews();
+    } catch (err) {
+      console.error('Error recording supplier payment:', err);
+      UI.showToast((err && err.message) || 'تعذر تسجيل الدفعة للمورد', 'error');
     } finally {
       this._isSaving = false;
     }
@@ -735,6 +740,9 @@ const Suppliers = {
 
       UI.closeModal('supplierModal');
       await this.refreshActiveViews();
+    } catch (err) {
+      console.error('Error saving supplier:', err);
+      UI.showToast((err && err.message) || 'تعذر حفظ بيانات المورد', 'error');
     } finally {
       this._isSaving = false;
     }
@@ -958,6 +966,9 @@ const Suppliers = {
       UI.closeModal('purchaseInvoiceModal');
       UI.showToast('تم حفظ فاتورة الشراء وزيادة كميات المخزن تلقائياً', 'success');
       await this.refreshActiveViews();
+    } catch (err) {
+      console.error('Error saving purchase invoice:', err);
+      UI.showToast((err && err.message) || 'تعذر حفظ فاتورة الشراء', 'error');
     } finally {
       this._isSaving = false;
     }
@@ -1118,6 +1129,39 @@ const Suppliers = {
       return;
     }
 
+    // التحقق من كفاية المخزون قبل الخصم للمورد
+    if (warehouseId) {
+      const reqByInv = new Map();
+      for (const it of validItems) {
+        if (it.inventoryId) {
+          const invId = Number(it.inventoryId);
+          const prev = reqByInv.get(invId) || { name: it.name, qty: 0 };
+          prev.qty += Number(it.qty) || 1;
+          reqByInv.set(invId, prev);
+        }
+      }
+      const shortages = [];
+      for (const [invId, req] of reqByInv.entries()) {
+        const inv = this.inventoryCache.find((x) => Number(x.id) === invId);
+        if (inv) {
+          const available = Number((inv.stockByWarehouse || {})[warehouseId]) || 0;
+          if (req.qty > available) {
+            shortages.push(`• ${req.name} (المطلوب: ${UI.formatNumber(req.qty)}، المتاح: ${UI.formatNumber(available)})`);
+          }
+        }
+      }
+      if (shortages.length > 0) {
+        const proceed = await UI.confirmAction({
+          title: 'تنبيه نقص رصيد المخزن',
+          message: `الكمية المطلوبة أكبر من الرصيد المتاح في المخزن:\n${shortages.join('\n')}\nهل تريد إتمام فاتورة البيع/المرتجع على أي حال؟`,
+          confirmText: 'نعم، إتمام العملية',
+          cancelText: 'تعديل الكمية',
+          isDanger: true,
+        });
+        if (!proceed) return;
+      }
+    }
+
     this._isSaving = true;
     try {
       const sup = await getByIdFromStore('suppliers', supplierId);
@@ -1139,6 +1183,9 @@ const Suppliers = {
       UI.closeModal('supplierSaleModal');
       UI.showToast('تم تسجيل فاتورة البيع/المرتجع للمورد وخصمها من المخزن وحساب المورد', 'success');
       await this.refreshActiveViews();
+    } catch (err) {
+      console.error('Error saving supplier sale/return:', err);
+      UI.showToast((err && err.message) || 'تعذر حفظ فاتورة البيع/المرتجع للمورد', 'error');
     } finally {
       this._isSaving = false;
     }
@@ -1186,6 +1233,9 @@ const Suppliers = {
       UI.closeModal('supplierPaymentModal');
       UI.showToast(`تم تسجيل سداد ${UI.formatCurrency(amount)} للمورد من ${tMeta.shortName} بنجاح`, 'success');
       await this.refreshActiveViews();
+    } catch (err) {
+      console.error('Error saving supplier payment:', err);
+      UI.showToast((err && err.message) || 'تعذر تسجيل الدفعة للمورد', 'error');
     } finally {
       this._isSaving = false;
     }
@@ -1194,15 +1244,20 @@ const Suppliers = {
   async deletePurchasePrompt(id) {
     const confirmed = await UI.confirmAction({
       title: 'حذف السجل',
-      message: 'هل تريد حذف هذا السجل من حساب المورد؟',
+      message: 'هل تريد حذف هذا السجل من حساب المورد؟ سيتم عكس أثره من المخزن والخزنة تلقائياً.',
       confirmText: 'حذف',
       isDanger: true,
     });
     if (!confirmed) return;
 
-    await deletePurchaseRecord(id);
-    UI.showToast('تم حذف السجل', 'success');
-    await this.refreshActiveViews();
+    try {
+      await deletePurchaseRecord(id);
+      UI.showToast('تم حذف السجل وعكس أثره المخزني والمالي بنجاح', 'success');
+      await this.refreshActiveViews();
+    } catch (err) {
+      console.error('Error deleting purchase record:', err);
+      UI.showToast((err && err.message) || 'تعذر حذف السجل', 'error');
+    }
   },
 
   async printPurchaseInvoice(id) {
@@ -1984,16 +2039,16 @@ const Suppliers = {
         if (type === 'payment') {
           const tMeta = getTreasuryAccountMeta(r.treasuryId || 'cash');
           return `
-            <tr style="background: #f0fdf4;">
+            <tr class="row-tint-payment">
               <td class="tabular-num" style="color: var(--text-muted); font-weight: 700;">${idx + 1}</td>
               <td>
-                <div style="font-weight: 800; color: #166534;">💵 سداد دفعة</div>
+                <div class="row-tint-payment-title">💵 سداد دفعة</div>
                 <div class="tabular-num" style="font-size: 0.78rem; color: var(--text-muted);">${UI.escapeHtml(r.invoiceNumber || '')}</div>
               </td>
               <td>${supNameHtml}</td>
               <td>
                 <span class="treasury-pill treasury-pill-${tMeta.id}">${tMeta.icon} ${UI.escapeHtml(tMeta.shortName)}</span>
-                <div style="font-size: 0.82rem; color: #166534; margin-top: 3px;">${UI.escapeHtml(r.notes || 'سداد دفعة للمورد')}</div>
+                <div class="row-tint-payment-sub" style="margin-top: 3px;">${UI.escapeHtml(r.notes || 'سداد دفعة للمورد')}</div>
               </td>
               <td class="tabular-num">${UI.formatDate(r.date)}</td>
               <td class="table-amount">-</td>
@@ -2015,15 +2070,15 @@ const Suppliers = {
         if (type === 'sale_to_supplier') {
           const deduction = (Number(r.totalAmount) || 0) - (Number(r.paidAmount) || 0);
           return `
-            <tr style="background: #eff6ff;">
+            <tr class="row-tint-info">
               <td class="tabular-num" style="color: var(--text-muted); font-weight: 700;">${idx + 1}</td>
               <td>
-                <div style="font-weight: 800; color: #1e40af;">📤 بيع / مرتجع</div>
+                <div class="row-tint-info-title">📤 بيع / مرتجع</div>
                 <div class="tabular-num" style="font-size: 0.78rem; color: var(--text-muted);">${UI.escapeHtml(r.invoiceNumber || '')}</div>
               </td>
               <td>${supNameHtml}</td>
               <td>
-                <div style="font-size: 0.78rem; color: #1e40af; font-weight: 700;">من مخزن: ${UI.escapeHtml(r.warehouseName || '-')}</div>
+                <div class="row-tint-info-sub">من مخزن: ${UI.escapeHtml(r.warehouseName || '-')}</div>
                 <div style="font-size: 0.84rem; font-weight: 600;">${itemsSummary || '-'}</div>
               </td>
               <td class="tabular-num">${UI.formatDate(r.date)}</td>

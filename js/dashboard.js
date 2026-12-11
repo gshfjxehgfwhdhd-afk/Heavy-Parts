@@ -252,9 +252,9 @@ const Dashboard = {
 
       if (lowItems.length === 0) {
         container.innerHTML = `
-          <div class="card" style="margin-bottom: 0; border: 1px solid #bbf7d0; background: #f0fdf4;">
+          <div class="card alert-banner-ok" style="margin-bottom: 0;">
             <div class="card-body" style="padding: 12px 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
-              <div style="font-size: 0.92rem; font-weight: 700; color: #166534;">
+              <div class="alert-banner-ok-text">
                 ✓ جميع المنتجات في المخازن أعلى من حد التنبيه المحدد (<span class="tabular-num">${UI.formatNumber(alertLimit)}</span> قطعة)
               </div>
               ${isMgr ? `<button type="button" class="btn btn-secondary btn-sm" onclick="App.navigateTo('backup')">⚙️ تعديل حد التنبيه</button>` : ''}
@@ -298,10 +298,10 @@ const Dashboard = {
 
       for (const group of visibleGroups) {
         rowsHtml += `
-          <tr style="background: rgba(254, 226, 226, 0.45); border-top: 2px solid #fecaca;">
+          <tr class="alert-group-row">
             <td colspan="${colSpan}" style="padding: 9px 16px;">
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-                <span style="font-weight: 900; color: #991b1b; font-size: 0.95rem;">
+                <span class="alert-group-title">
                   🏷️ صنف: ${UI.escapeHtml(group.name)} (${UI.formatNumber(group.items.length)} منتج ناقص)
                 </span>
                 <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
@@ -323,7 +323,7 @@ const Dashboard = {
             const shortage = Math.max(0, alertLimit - it.totalQty);
             return `
               <tr>
-                <td class="tabular-num" style="font-weight: 900; color: #b91c1c;">#${idx + 1}</td>
+                <td class="tabular-num text-danger-strong">#${idx + 1}</td>
                 <td>
                   <div style="font-weight: 800; color: var(--text-primary);">${UI.escapeHtml(it.name)}</div>
                   <div style="font-size: 0.78rem; color: var(--text-muted);">
@@ -333,7 +333,7 @@ const Dashboard = {
                 <td style="font-size: 0.84rem; color: var(--text-secondary);">${it.breakdown || '-'}</td>
                 <td class="table-amount tabular-num" style="color: var(--danger); font-size: 1.05rem;">
                   ${UI.formatNumber(it.totalQty)} ${UI.escapeHtml(it.unit || 'قطعة')}
-                  <div style="font-size: 0.76rem; color: #b91c1c; font-weight: 700;">
+                  <div class="text-danger-strong" style="font-size: 0.76rem;">
                     ${isZero ? 'نفد المخزون بالكامل!' : shortage > 0 ? `أقل من الحد بـ ${UI.formatNumber(shortage)}` : 'وصل لحد التنبيه'}
                   </div>
                 </td>
@@ -352,9 +352,9 @@ const Dashboard = {
       }
 
       const categoryFilterChipsHtml = `
-        <div style="display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 18px; border-bottom: 1px solid #fecaca; background: var(--bg-subtle, #fff5f5); align-items: center; justify-content: space-between;">
+        <div class="alert-filter-bar">
           <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
-            <span style="font-size: 0.8rem; font-weight: 800; color: #991b1b;">تصفية حسب الصنف:</span>
+            <span class="alert-filter-label">تصفية حسب الصنف:</span>
             <button type="button" class="filter-chip ${this.selectedAlertCategory === 'all' ? 'active' : ''}" onclick="Dashboard.setAlertCategory('all')" style="border: 1px solid var(--border-medium);">
               الكل (${UI.formatNumber(lowItems.length)})
             </button>
@@ -382,14 +382,14 @@ const Dashboard = {
       `;
 
       container.innerHTML = `
-        <div class="card" style="margin-bottom: 0; border: 1px solid #fecaca;">
-          <div class="card-header" style="background: #fef2f2; border-bottom: 1px solid #fecaca; padding: 14px 20px;">
+        <div class="card alert-card-danger" style="margin-bottom: 0;">
+          <div class="card-header alert-card-danger-header">
             <div>
-              <div class="card-title" style="color: #991b1b;">
+              <div class="card-title alert-card-danger-title">
                 <span>🔔</span>
                 <span>تنبيهات نواقص المنتجات حسب الصنف (${lowItems.length} منتج ≤ ${UI.formatNumber(alertLimit)} قطعة)</span>
               </div>
-              <div style="font-size: 0.82rem; color: #7f1d1d; margin-top: 2px;">
+              <div class="alert-card-danger-sub">
                 مقسمة حسب مجموعات الأصناف مع إمكانية تنزيل كشف النواقص لكل صنف على حدة على جهازك
               </div>
             </div>

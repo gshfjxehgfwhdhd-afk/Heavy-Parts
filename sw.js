@@ -1,4 +1,4 @@
-const CACHE_NAME = 'truckparts-pro-v23';
+const CACHE_NAME = 'truckparts-pro-v24';
 const CORE_ASSETS = [
   '/',
   '/index.html',

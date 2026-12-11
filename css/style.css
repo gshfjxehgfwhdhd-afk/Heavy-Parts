@@ -9,6 +9,8 @@
   /* Color Palette - Heavy Duty Industrial Theme */
   --bg-main: #f8fafc;
   --bg-card: #ffffff;
+  --bg-subtle: #f8fafc;
+  --bg-muted: #f1f5f9;
   --bg-sidebar: #0f172a;
   --bg-sidebar-hover: #1e293b;
   --bg-sidebar-active: #334155;
@@ -1820,6 +1822,7 @@ html[data-theme="dark"] {
   --bg-main: #0b1120;
   --bg-card: #111827;
   --bg-subtle: #162033;
+  --bg-muted: #0f172a;
   --bg-sidebar: #070b14;
   --bg-sidebar-hover: #162033;
   --bg-sidebar-active: #1e293b;
@@ -2843,6 +2846,401 @@ html[data-theme="dark"] .archive-cat-tag.cat-transfers {
   color: #67e8f9;
   border-color: rgba(6, 182, 212, 0.35);
 }
+
+/* ==========================================================================
+   Semantic Surface, Payment, Alert & Ledger Classes (Light + Dark Ready)
+   ========================================================================== */
+
+.badge-danger {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.segmented-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  background: var(--bg-muted);
+  padding: 4px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+}
+
+.info-tile-subtle {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  padding: 14px;
+}
+
+.modal-preview-body {
+  background: var(--bg-subtle);
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.summary-strip-subtle {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 12px 20px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-light);
+  font-size: 0.9rem;
+}
+
+.icon-badge-danger {
+  background: #fee2e2;
+  color: var(--danger);
+  font-size: 1.1rem;
+}
+
+.icon-badge-success {
+  background: #dcfce7;
+  color: #166534;
+  font-size: 1.1rem;
+}
+
+.icon-badge-info {
+  background: #e0f2fe;
+  color: var(--primary);
+  font-size: 1.1rem;
+}
+
+.stat-card-payment {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.stat-card-payment-title,
+.stat-card-payment-sub {
+  color: #166534;
+}
+
+.stat-card-payment-val {
+  color: #059669;
+  font-size: 1.6rem;
+}
+
+.direct-payment-card {
+  border: 1px solid #a7f3d0;
+  background: var(--bg-subtle);
+  margin-bottom: 20px;
+}
+
+.direct-payment-header {
+  background: #ecfdf5;
+  border-bottom: 1px solid #d1fae5;
+  padding: 12px 18px;
+}
+
+.direct-payment-title {
+  color: #065f46;
+  font-size: 1.05rem;
+}
+
+.direct-payment-label {
+  color: #065f46;
+}
+
+.direct-payment-input {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #059669;
+  border-color: #10b981;
+}
+
+.direct-payment-quick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-medium);
+  color: var(--text-secondary);
+}
+
+.row-tint-payment {
+  background: #f0fdf4;
+}
+
+.row-tint-payment-badge {
+  background: #dcfce7;
+  color: #166534;
+  font-size: 0.8rem;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+.row-tint-payment-title {
+  font-weight: 800;
+  color: #166534;
+}
+
+.row-tint-payment-sub {
+  font-weight: 600;
+  font-size: 0.84rem;
+  color: #166534;
+}
+
+.row-tint-info {
+  background: #eff6ff;
+}
+
+.row-tint-info-title {
+  font-weight: 800;
+  color: #1e40af;
+}
+
+.row-tint-info-sub {
+  font-size: 0.8rem;
+  color: #1e40af;
+  font-weight: 700;
+}
+
+.table-foot-summary {
+  background: var(--bg-subtle);
+  font-weight: 800;
+  border-top: 2px solid var(--border-medium);
+}
+
+.alert-banner-ok {
+  border: 1px solid #bbf7d0;
+  background: #f0fdf4;
+}
+
+.alert-banner-ok-text {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #166534;
+}
+
+.alert-card-danger {
+  border: 1px solid #fecaca;
+}
+
+.alert-card-danger-header {
+  background: #fef2f2;
+  border-bottom: 1px solid #fecaca;
+  padding: 14px 20px;
+}
+
+.alert-card-danger-title {
+  color: #991b1b;
+}
+
+.alert-card-danger-sub {
+  font-size: 0.82rem;
+  color: #7f1d1d;
+  margin-top: 2px;
+}
+
+.alert-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 18px;
+  border-bottom: 1px solid #fecaca;
+  background: #fff5f5;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.alert-filter-label {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #991b1b;
+}
+
+.alert-group-row {
+  background: rgba(254, 226, 226, 0.45);
+  border-top: 2px solid #fecaca;
+}
+
+.alert-group-title {
+  font-weight: 900;
+  color: #991b1b;
+  font-size: 0.95rem;
+}
+
+.text-danger-strong {
+  font-weight: 800;
+  color: #b91c1c;
+}
+
+.customer-card-overlimit {
+  border-color: #fca5a5;
+}
+
+.debt-box-danger {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+/* Treasury Movement Badges */
+.tr-move-badge {
+  font-weight: 800;
+}
+.tr-move-sale { background: #dcfce7; color: #166534; }
+.tr-move-collect { background: #d1fae5; color: #065f46; }
+.tr-move-tr-in { background: #dbeafe; color: #1e40af; }
+.tr-move-tr-out { background: #fef3c7; color: #92400e; }
+.tr-move-expense { background: #fee2e2; color: #991b1b; }
+.tr-move-open { background: #e0e7ff; color: #3730a3; }
+.tr-move-adj { background: #ffedd5; color: #9a3412; }
+.tr-move-default { background: #f1f5f9; color: #334155; }
+
+/* Dark Mode Overrides for Semantic Classes */
+html[data-theme="dark"] .badge-danger {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+}
+
+html[data-theme="dark"] .segmented-bar {
+  background: #0b1120;
+  border-color: var(--border-light);
+}
+
+html[data-theme="dark"] .info-tile-subtle,
+html[data-theme="dark"] .summary-strip-subtle,
+html[data-theme="dark"] .table-foot-summary {
+  background: #0f172a;
+  border-color: var(--border-light);
+}
+
+html[data-theme="dark"] .modal-preview-body {
+  background: #0b1120;
+}
+
+html[data-theme="dark"] .icon-badge-danger {
+  background: rgba(239, 68, 68, 0.18);
+  color: #f87171;
+}
+
+html[data-theme="dark"] .icon-badge-success {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+
+html[data-theme="dark"] .icon-badge-info {
+  background: rgba(59, 130, 246, 0.2);
+  color: #60a5fa;
+}
+
+html[data-theme="dark"] .stat-card-payment {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+html[data-theme="dark"] .stat-card-payment-title,
+html[data-theme="dark"] .stat-card-payment-sub {
+  color: #6ee7b7;
+}
+
+html[data-theme="dark"] .stat-card-payment-val {
+  color: #34d399;
+}
+
+html[data-theme="dark"] .direct-payment-card {
+  background: #111827;
+  border-color: rgba(16, 185, 129, 0.38);
+}
+
+html[data-theme="dark"] .direct-payment-header {
+  background: rgba(16, 185, 129, 0.14);
+  border-bottom-color: rgba(16, 185, 129, 0.28);
+}
+
+html[data-theme="dark"] .direct-payment-title,
+html[data-theme="dark"] .direct-payment-label {
+  color: #6ee7b7;
+}
+
+html[data-theme="dark"] .direct-payment-input {
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.55);
+}
+
+html[data-theme="dark"] .row-tint-payment {
+  background: rgba(16, 185, 129, 0.1);
+}
+
+html[data-theme="dark"] .row-tint-payment-badge {
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+}
+
+html[data-theme="dark"] .row-tint-payment-title,
+html[data-theme="dark"] .row-tint-payment-sub {
+  color: #6ee7b7;
+}
+
+html[data-theme="dark"] .row-tint-info {
+  background: rgba(59, 130, 246, 0.11);
+}
+
+html[data-theme="dark"] .row-tint-info-title,
+html[data-theme="dark"] .row-tint-info-sub {
+  color: #93c5fd;
+}
+
+html[data-theme="dark"] .alert-banner-ok {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+html[data-theme="dark"] .alert-banner-ok-text {
+  color: #6ee7b7;
+}
+
+html[data-theme="dark"] .alert-card-danger {
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+html[data-theme="dark"] .alert-card-danger-header {
+  background: rgba(239, 68, 68, 0.14);
+  border-bottom-color: rgba(248, 113, 113, 0.3);
+}
+
+html[data-theme="dark"] .alert-card-danger-title,
+html[data-theme="dark"] .alert-card-danger-sub,
+html[data-theme="dark"] .alert-filter-label,
+html[data-theme="dark"] .alert-group-title,
+html[data-theme="dark"] .text-danger-strong {
+  color: #fca5a5;
+}
+
+html[data-theme="dark"] .alert-filter-bar {
+  background: rgba(239, 68, 68, 0.08);
+  border-bottom-color: rgba(248, 113, 113, 0.28);
+}
+
+html[data-theme="dark"] .alert-group-row {
+  background: rgba(239, 68, 68, 0.12);
+  border-top-color: rgba(248, 113, 113, 0.35);
+}
+
+html[data-theme="dark"] .customer-card-overlimit {
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+html[data-theme="dark"] .debt-box-danger {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+html[data-theme="dark"] .tr-move-sale { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+html[data-theme="dark"] .tr-move-collect { background: rgba(16, 185, 129, 0.22); color: #34d399; }
+html[data-theme="dark"] .tr-move-tr-in { background: rgba(59, 130, 246, 0.2); color: #93c5fd; }
+html[data-theme="dark"] .tr-move-tr-out { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+html[data-theme="dark"] .tr-move-expense { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+html[data-theme="dark"] .tr-move-open { background: rgba(99, 102, 241, 0.22); color: #c7d2fe; }
+html[data-theme="dark"] .tr-move-adj { background: rgba(249, 115, 22, 0.22); color: #fdba74; }
+html[data-theme="dark"] .tr-move-default { background: #1e293b; color: #cbd5e1; }
+
 
 
 

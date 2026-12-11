@@ -127,18 +127,18 @@ const Treasuries = {
 
   getMovementBadge(tx) {
     const map = {
-      sale_in: { label: '🛒 مبيعات فورية', bg: '#dcfce7', color: '#166534' },
-      debt_collection: { label: '💵 تحصيل شكك', bg: '#d1fae5', color: '#065f46' },
-      transfer_in: { label: '📥 تحويل وارد', bg: '#dbeafe', color: '#1e40af' },
-      transfer_out: { label: '📤 تحويل صادر', bg: '#fef3c7', color: '#92400e' },
-      revenue_in: { label: '➕ إيراد إضافي', bg: '#dcfce7', color: '#166534' },
-      expense_out: { label: '➖ مصروف تشغيل', bg: '#fee2e2', color: '#991b1b' },
-      supplier_pay_out: { label: '📦 سداد لمورد', bg: '#fee2e2', color: '#991b1b' },
-      supplier_sale_in: { label: '🔄 تحصيل من مورد', bg: '#dcfce7', color: '#166534' },
-      opening_in: { label: '🏦 إيداع / افتتاحي', bg: '#e0e7ff', color: '#3730a3' },
-      adjustment_out: { label: '📤 سحب / تسوية', bg: '#ffedd5', color: '#9a3412' },
+      sale_in: { label: '🛒 مبيعات فورية', cls: 'tr-move-sale', bg: '#dcfce7', color: '#166534' },
+      debt_collection: { label: '💵 تحصيل شكك', cls: 'tr-move-collect', bg: '#d1fae5', color: '#065f46' },
+      transfer_in: { label: '📥 تحويل وارد', cls: 'tr-move-tr-in', bg: '#dbeafe', color: '#1e40af' },
+      transfer_out: { label: '📤 تحويل صادر', cls: 'tr-move-tr-out', bg: '#fef3c7', color: '#92400e' },
+      revenue_in: { label: '➕ إيراد إضافي', cls: 'tr-move-sale', bg: '#dcfce7', color: '#166534' },
+      expense_out: { label: '➖ مصروف تشغيل', cls: 'tr-move-expense', bg: '#fee2e2', color: '#991b1b' },
+      supplier_pay_out: { label: '📦 سداد لمورد', cls: 'tr-move-expense', bg: '#fee2e2', color: '#991b1b' },
+      supplier_sale_in: { label: '🔄 تحصيل من مورد', cls: 'tr-move-sale', bg: '#dcfce7', color: '#166534' },
+      opening_in: { label: '🏦 إيداع / افتتاحي', cls: 'tr-move-open', bg: '#e0e7ff', color: '#3730a3' },
+      adjustment_out: { label: '📤 سحب / تسوية', cls: 'tr-move-adj', bg: '#ffedd5', color: '#9a3412' },
     };
-    return map[tx.type] || { label: 'حركة مالية', bg: '#f1f5f9', color: '#334155' };
+    return map[tx.type] || { label: 'حركة مالية', cls: 'tr-move-default', bg: '#f1f5f9', color: '#334155' };
   },
 
   async render() {
@@ -317,7 +317,7 @@ const Treasuries = {
               <span class="treasury-pill treasury-pill-${tMeta.id}">${tMeta.icon} ${UI.escapeHtml(tMeta.shortName)}</span>
             </td>
             <td style="white-space: nowrap;">
-              <span class="badge" style="background: ${badge.bg}; color: ${badge.color}; font-weight: 800;">
+              <span class="badge tr-move-badge ${badge.cls}">
                 ${badge.label}
               </span>
             </td>
@@ -499,6 +499,9 @@ const Treasuries = {
       await this.render();
       await Dashboard.render();
       if (typeof Budget !== 'undefined') await Budget.render();
+    } catch (err) {
+      console.error('Error adding treasury adjustment:', err);
+      UI.showToast((err && err.message) || 'تعذر تسجيل الحركة في الخزنة', 'error');
     } finally {
       this._isSaving = false;
     }
@@ -515,11 +518,16 @@ const Treasuries = {
     });
     if (!confirmed) return;
 
-    await deleteTreasuryTransaction(id);
-    UI.showToast('تم حذف الحركة وتحديث أرصدة الخزائن', 'success');
-    await this.render();
-    await Dashboard.render();
-    if (typeof Budget !== 'undefined') await Budget.render();
+    try {
+      await deleteTreasuryTransaction(id);
+      UI.showToast('تم حذف الحركة وتحديث أرصدة الخزائن', 'success');
+      await this.render();
+      await Dashboard.render();
+      if (typeof Budget !== 'undefined') await Budget.render();
+    } catch (err) {
+      console.error('Error deleting treasury transaction:', err);
+      UI.showToast((err && err.message) || 'تعذر حذف حركة الخزنة', 'error');
+    }
   },
 
   async downloadTreasuryStatementHtml() {

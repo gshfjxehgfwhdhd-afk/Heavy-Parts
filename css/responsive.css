@@ -277,6 +277,8 @@
 
   /* Segmented controls & filter chips wrap cleanly instead of getting clipped */
   .filter-tabs,
+  .segmented-bar,
+  .segmented-tabs,
   #supDetailTabSwitcher,
   #supDetailTabSwitcher > div,
   #supLedgerFilterChips,
@@ -536,12 +538,15 @@
     align-items: stretch;
   }
 
-  .segmented-tabs {
+  .segmented-tabs,
+  .segmented-bar {
     width: 100%;
     justify-content: flex-start;
   }
 
-  .segmented-tabs .filter-chip {
+  .segmented-tabs .filter-chip,
+  .segmented-bar .filter-chip,
+  .segmented-bar .report-period-btn {
     flex: 1 1 auto;
     text-align: center;
   }

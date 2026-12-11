@@ -737,7 +737,7 @@ const Archive = {
         } else if (cat === 'financials') {
           rawText = `${rec.title || ''} ${rec.category || ''} ${rec.notes || ''} ${rec.date || ''}`;
         } else if (cat === 'transfers') {
-          rawText = `${rec.productName || ''} ${rec.fromWarehouseName || ''} ${rec.toWarehouseName || ''} ${rec.notes || ''} ${rec.date || ''}`;
+          rawText = `${rec.productName || rec.itemName || ''} ${rec.fromWarehouseName || ''} ${rec.toWarehouseName || ''} ${rec.notes || ''} ${rec.date || ''}`;
         }
 
         if (!UI.normalizeText(rawText).includes(q)) return false;
@@ -865,7 +865,7 @@ const Archive = {
               <td class="tabular-num">${paidCell}</td>
               <td>
                 <div class="table-actions">
-                  ${!isPay ? `<button type="button" class="btn btn-secondary btn-sm" onclick="Suppliers.printPurchaseInvoice(${r.id})" title="طباعة / PDF">🖨️ PDF</button>` : ''}
+                  ${isSaleBack ? `<button type="button" class="btn btn-secondary btn-sm" onclick="Suppliers.printSupplierSaleInvoice(${r.id})" title="طباعة / PDF">🖨️ PDF</button>` : !isPay ? `<button type="button" class="btn btn-secondary btn-sm" onclick="Suppliers.printPurchaseInvoice(${r.id})" title="طباعة / PDF">🖨️ PDF</button>` : ''}
                   <button type="button" class="btn btn-primary btn-sm" onclick="Suppliers.openSupplierDetails(${Number(r.supplierId)})" title="ملف المورد">🏢 المورد</button>
                 </div>
               </td>
@@ -973,7 +973,7 @@ const Archive = {
         (tr, idx) => `
           <tr>
             <td class="tabular-num">${idx + 1}</td>
-            <td style="font-weight: 700;">🔧 ${UI.escapeHtml(tr.productName || 'صنف غير محدد')}</td>
+            <td style="font-weight: 700;">🔧 ${UI.escapeHtml(tr.productName || tr.itemName || 'صنف غير محدد')}</td>
             <td><span class="badge badge-warning">📤 ${UI.escapeHtml(tr.fromWarehouseName || '-')}</span></td>
             <td><span class="badge badge-success">📥 ${UI.escapeHtml(tr.toWarehouseName || '-')}</span></td>
             <td class="table-amount tabular-num" style="color: var(--primary);">${UI.formatNumber(tr.qty || 0)} قطعة</td>
@@ -1382,7 +1382,7 @@ const Archive = {
           .map(
             (tr, idx) => `<tr>
               <td style="text-align: center;">${idx + 1}</td>
-              <td style="font-weight: 700;">${UI.escapeHtml(tr.productName || '-')}</td>
+              <td style="font-weight: 700;">${UI.escapeHtml(tr.productName || tr.itemName || 'صنف غير محدد')}</td>
               <td>${UI.escapeHtml(tr.fromWarehouseName || '-')}</td>
               <td>${UI.escapeHtml(tr.toWarehouseName || '-')}</td>
               <td style="text-align: center;">${UI.formatDate(tr.date)}</td>

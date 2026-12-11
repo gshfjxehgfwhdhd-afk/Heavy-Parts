@@ -244,6 +244,41 @@ const Sales = {
       0
     );
 
+    // التحقق من كفاية الكميات المتاحة في المخزن المحدد قبل الخصم
+    if (warehouseId) {
+      const requestedByInv = new Map();
+      for (const it of validItems) {
+        if (it.inventoryId) {
+          const invId = Number(it.inventoryId);
+          const prev = requestedByInv.get(invId) || { name: it.name, qty: 0 };
+          prev.qty += Number(it.qty) || 1;
+          requestedByInv.set(invId, prev);
+        }
+      }
+      const shortages = [];
+      for (const [invId, req] of requestedByInv.entries()) {
+        const inv = this.inventoryCache.find((x) => Number(x.id) === invId);
+        if (inv) {
+          const available = Number((inv.stockByWarehouse || {})[warehouseId]) || 0;
+          if (req.qty > available) {
+            shortages.push(`• ${req.name} (المطلوب: ${UI.formatNumber(req.qty)}، المتاح: ${UI.formatNumber(available)})`);
+          }
+        }
+      }
+      if (shortages.length > 0) {
+        const proceed = await UI.confirmAction({
+          title: 'تنبيه نقص رصيد المخزن',
+          message: `الكمية المطلوبة أكبر من الرصيد المتاح في (${wh ? wh.name : 'المخزن'}):\n${shortages.join('\n')}\nهل تريد إتمام الفاتورة وتصفير رصيد الصنف على أي حال؟`,
+          confirmText: 'نعم، إتمام الفاتورة',
+          cancelText: 'تعديل الكمية',
+          isDanger: true,
+        });
+        if (!proceed) return;
+      }
+    }
+
+    let saleSucceeded = false;
+
     if (this.saleMode === 'shekek') {
       const customerId = document.getElementById('saleCustomerId').value;
       if (!customerId) {
@@ -293,7 +328,11 @@ const Sales = {
 
         await deductWarehouseStockItems(warehouseId, validItems);
 
+        saleSucceeded = true;
         UI.showToast('تمت إضافة الفاتورة لحساب الشكك للعميل دون إضافتها للخزنة', 'success');
+      } catch (err) {
+        console.error('Error saving shekek sale:', err);
+        UI.showToast((err && err.message) || 'حدث خطأ أثناء حفظ فاتورة الشكك', 'error');
       } finally {
         UI.setButtonLoading(submitBtn, false);
         this._isSaving = false;
@@ -336,10 +375,14 @@ const Sales = {
           notes,
         });
 
+        saleSucceeded = true;
         UI.showToast(
           `تم توريد ${UI.formatCurrency(paidAmount)} إلى ${tMeta.shortName} وترحيل ${UI.formatCurrency(invoiceTotal - paidAmount)} لحساب الشكك`,
           'success'
         );
+      } catch (err) {
+        console.error('Error saving partial sale:', err);
+        UI.showToast((err && err.message) || 'حدث خطأ أثناء حفظ الفاتورة الجزئية', 'error');
       } finally {
         UI.setButtonLoading(submitBtn, false);
         this._isSaving = false;
@@ -362,12 +405,18 @@ const Sales = {
           notes,
         });
 
+        saleSucceeded = true;
         UI.showToast(`تم تسجيل الفاتورة وإضافة ${UI.formatCurrency(invoiceTotal)} إلى ${tMeta.name}`, 'success');
+      } catch (err) {
+        console.error('Error saving cash sale:', err);
+        UI.showToast((err && err.message) || 'حدث خطأ أثناء حفظ فاتورة البيع', 'error');
       } finally {
         UI.setButtonLoading(submitBtn, false);
         this._isSaving = false;
       }
     }
+
+    if (!saleSucceeded) return;
 
     // إعادة تعيين النموذج
     this.draftItems = [{ inventoryId: '', name: '', qty: 1, unitPrice: 0, costPrice: 0 }];
@@ -380,6 +429,12 @@ const Sales = {
 
     await this.render();
     await Dashboard.render();
+    if (typeof Customers !== 'undefined') {
+      await Customers.render();
+    }
+    if (typeof Warehouses !== 'undefined' && Auth.isManager()) {
+      await Warehouses.render();
+    }
     if (typeof Treasuries !== 'undefined' && Auth.isManager()) {
       await Treasuries.render();
     }
@@ -613,18 +668,24 @@ const Sales = {
     if (storeName === 'products') {
       const confirmed = await UI.confirmAction({
         title: 'حذف فاتورة الشكك',
-        message: 'هل أنت متأكد من حذف فاتورة الشكك هذه؟ سيتم حذف قيمتها من حساب مديونية العميل.',
+        message: 'هل أنت متأكد من حذف فاتورة الشكك هذه؟ سيتم استرجاع كميات الأصناف للمخزن وحذف قيمتها من حساب مديونية العميل.',
         confirmText: 'حذف الفاتورة',
         isDanger: true,
       });
       if (!confirmed) return;
 
-      await deleteProduct(id);
-      UI.showToast('تم حذف فاتورة الشكك وتحديث حساب العميل', 'success');
-      await this.renderCashSalesHistory();
-      await Dashboard.render();
-      if (typeof Customers !== 'undefined') await Customers.render();
-      if (typeof Budget !== 'undefined' && Auth.isManager()) await Budget.render();
+      try {
+        await deleteProduct(id);
+        UI.showToast('تم حذف فاتورة الشكك واسترجاع الكميات وتحديث حساب العميل', 'success');
+        await this.render();
+        await Dashboard.render();
+        if (typeof Customers !== 'undefined') await Customers.render();
+        if (typeof Warehouses !== 'undefined' && Auth.isManager()) await Warehouses.render();
+        if (typeof Budget !== 'undefined' && Auth.isManager()) await Budget.render();
+      } catch (err) {
+        console.error('Error deleting shekek invoice:', err);
+        UI.showToast((err && err.message) || 'حدث خطأ أثناء حذف فاتورة الشكك', 'error');
+      }
       return;
     }
 
@@ -717,21 +778,28 @@ const Sales = {
   async deleteCashSalePrompt(id) {
     const confirmed = await UI.confirmAction({
       title: 'حذف فاتورة البيع',
-      message: 'هل أنت متأكد من حذف فاتورة البيع هذه؟ سيتم عكس أثرها من سجل الخزنة تلقائياً.',
+      message: 'هل أنت متأكد من حذف فاتورة البيع هذه؟ سيتم استرجاع كميات الأصناف للمخزن وعكس أثرها من الخزنة وحساب الشكك تلقائياً.',
       confirmText: 'حذف الفاتورة',
       isDanger: true,
     });
     if (!confirmed) return;
 
-    await deleteCashSale(id);
-    UI.showToast('تم حذف فاتورة البيع وتحديث أرصدة الخزائن', 'success');
-    await this.renderCashSalesHistory();
-    await Dashboard.render();
-    if (typeof Treasuries !== 'undefined' && Auth.isManager()) {
-      await Treasuries.render();
-    }
-    if (typeof Budget !== 'undefined' && Auth.isManager()) {
-      await Budget.render();
+    try {
+      await deleteCashSale(id);
+      UI.showToast('تم حذف فاتورة البيع واسترجاع الكميات وتحديث أرصدة الخزائن', 'success');
+      await this.render();
+      await Dashboard.render();
+      if (typeof Customers !== 'undefined') await Customers.render();
+      if (typeof Warehouses !== 'undefined' && Auth.isManager()) await Warehouses.render();
+      if (typeof Treasuries !== 'undefined' && Auth.isManager()) {
+        await Treasuries.render();
+      }
+      if (typeof Budget !== 'undefined' && Auth.isManager()) {
+        await Budget.render();
+      }
+    } catch (err) {
+      console.error('Error deleting cash sale:', err);
+      UI.showToast((err && err.message) || 'حدث خطأ أثناء حذف فاتورة البيع', 'error');
     }
   },
 };

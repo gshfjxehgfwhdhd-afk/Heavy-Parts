@@ -242,7 +242,7 @@ const Reports = {
       .map((item, idx) => {
         const isRev = item.entryType === 'revenue';
         return `
-          <tr style="${isRev ? 'background: #f0fdf4;' : ''}">
+          <tr class="${isRev ? 'row-tint-payment' : ''}">
             <td class="tabular-num">${idx + 1}</td>
             <td style="font-weight: 800; color: ${isRev ? 'var(--success)' : 'var(--danger)'};">
               ${isRev ? '➕ إيراد إضافي' : '➖ مصروف'}
@@ -300,6 +300,9 @@ const Reports = {
       if (typeof Dashboard !== 'undefined') await Dashboard.render();
       if (typeof Treasuries !== 'undefined') await Treasuries.render();
       if (typeof Budget !== 'undefined') await Budget.render();
+    } catch (err) {
+      console.error('Error saving financial entry:', err);
+      UI.showToast((err && err.message) || 'تعذر حفظ القيد المالي', 'error');
     } finally {
       this._isSaving = false;
     }
@@ -314,12 +317,17 @@ const Reports = {
     });
     if (!confirmed) return;
 
-    await deleteFinancialEntry(id);
-    UI.showToast('تم حذف القيد المالي', 'success');
-    await this.render();
-    if (typeof Dashboard !== 'undefined') await Dashboard.render();
-    if (typeof Treasuries !== 'undefined') await Treasuries.render();
-    if (typeof Budget !== 'undefined') await Budget.render();
+    try {
+      await deleteFinancialEntry(id);
+      UI.showToast('تم حذف القيد المالي', 'success');
+      await this.render();
+      if (typeof Dashboard !== 'undefined') await Dashboard.render();
+      if (typeof Treasuries !== 'undefined') await Treasuries.render();
+      if (typeof Budget !== 'undefined') await Budget.render();
+    } catch (err) {
+      console.error('Error deleting financial entry:', err);
+      UI.showToast((err && err.message) || 'تعذر حذف القيد المالي', 'error');
+    }
   },
 
   async archiveFinancialEntriesRegister() {

@@ -494,7 +494,7 @@
             </div>
 
             <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-              <div style="display: flex; gap: 6px; background: #f1f5f9; padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+              <div id="customersDebtFilterChips" class="segmented-bar">
                 <button type="button" class="filter-chip active" data-filter="all" onclick="Customers.setDebtFilter('all')">الكل</button>
                 <button type="button" class="filter-chip" data-filter="debt" onclick="Customers.setDebtFilter('debt')">عليهم مديونية</button>
                 <button type="button" class="filter-chip" data-filter="cleared" onclick="Customers.setDebtFilter('cleared')">حسابات خالصة</button>
@@ -547,34 +547,34 @@
             <div class="stat-card" style="padding: 16px;">
               <div class="stat-card-header" style="margin-bottom: 6px;">
                 <span class="stat-card-title">إجمالي المسحوبات (المشتريات)</span>
-                <span class="stat-card-icon" style="background: #fee2e2; color: var(--danger); font-size: 1.1rem;">🔧</span>
+                <span class="stat-card-icon icon-badge-danger">🔧</span>
               </div>
               <div class="stat-card-value tabular-num" id="customerDetailTotalPurchases" style="color: var(--danger); font-size: 1.6rem;">0 ج.م</div>
               <div class="stat-card-footer"><span id="customerDetailPurchasesCount">0 صنف مسجل</span></div>
             </div>
 
-            <div class="stat-card" style="padding: 16px; background: #f0fdf4;">
+            <div class="stat-card stat-card-payment" style="padding: 16px;">
               <div class="stat-card-header" style="margin-bottom: 6px;">
-                <span class="stat-card-title" style="color: #166534;">إجمالي المبالغ المسددة</span>
-                <span class="stat-card-icon" style="background: #dcfce7; color: #166534; font-size: 1.1rem;">💵</span>
+                <span class="stat-card-title stat-card-payment-title">إجمالي المبالغ المسددة</span>
+                <span class="stat-card-icon icon-badge-success">💵</span>
               </div>
-              <div class="stat-card-value tabular-num" id="customerDetailTotalPaid" style="color: #059669; font-size: 1.6rem;">- 0 ج.م</div>
-              <div class="stat-card-footer" style="color: #166534;"><span id="customerDetailPaymentsCount">0 دفعة مسددة</span></div>
+              <div class="stat-card-value tabular-num stat-card-payment-val" id="customerDetailTotalPaid">- 0 ج.م</div>
+              <div class="stat-card-footer stat-card-payment-sub"><span id="customerDetailPaymentsCount">0 دفعة مسددة</span></div>
             </div>
 
             <div class="stat-card" style="padding: 16px;">
               <div class="stat-card-header" style="margin-bottom: 6px;">
                 <span class="stat-card-title">صافي الشكك المتبقية</span>
-                <span class="stat-card-icon" style="background: #e0f2fe; color: var(--primary); font-size: 1.1rem;">⚖️</span>
+                <span class="stat-card-icon icon-badge-info">⚖️</span>
               </div>
               <div class="stat-card-value tabular-num" id="customerDetailNetDebt" style="color: var(--danger); font-size: 1.6rem;">0 ج.م</div>
               <div class="stat-card-footer"><span>المبلغ الفعلي المتبقي بعد خصم المسدد</span></div>
             </div>
           </div>
 
-          <div class="card" style="border: 1px solid #a7f3d0; background: #f8fafc; margin-bottom: 20px;">
-            <div class="card-header" style="background: #ecfdf5; border-bottom: 1px solid #d1fae5; padding: 12px 18px;">
-              <div class="card-title" style="color: #065f46; font-size: 1.05rem;">
+          <div class="card direct-payment-card">
+            <div class="card-header direct-payment-header">
+              <div class="card-title direct-payment-title">
                 <span>💵</span>
                 <span>تسديد نقود وخصم دفعة من الحساب مباشرة</span>
               </div>
@@ -583,11 +583,11 @@
               <form id="directCustomerPaymentForm" onsubmit="event.preventDefault(); CustomerProducts.handleDirectPaymentSubmit();">
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; align-items: flex-end;">
                   <div class="form-group" style="margin-bottom: 0;">
-                    <label class="form-label" for="directPayAmount" style="color: #065f46;"><span class="required">*</span> المبلغ المسدد (ج.م):</label>
-                    <input type="number" id="directPayAmount" class="form-control" placeholder="مثال: 3000" min="0.1" step="any" required style="font-size: 1.15rem; font-weight: 800; color: #059669; border-color: #10b981;">
+                    <label class="form-label direct-payment-label" for="directPayAmount"><span class="required">*</span> المبلغ المسدد (ج.م):</label>
+                    <input type="number" id="directPayAmount" class="form-control direct-payment-input" placeholder="مثال: 3000" min="0.1" step="any" required>
                   </div>
                   <div class="form-group" style="margin-bottom: 0;">
-                    <label class="form-label" for="directPayTreasuryId" style="color: #065f46;"><span class="required">*</span> استلام في (الخزنة / المحفظة):</label>
+                    <label class="form-label direct-payment-label" for="directPayTreasuryId"><span class="required">*</span> استلام في (الخزنة / المحفظة):</label>
                     <select id="directPayTreasuryId" class="form-control" required>
                       <option value="cash">💵 الخزنة الرئيسية (كاش)</option>
                       <option value="vodafone_cash">📱 محفظة فودافون كاش</option>
@@ -606,8 +606,8 @@
                     <button type="submit" id="directPaySubmitBtn" class="btn btn-success btn-lg" style="width: 100%;">💵 خصم وتسجيل السداد</button>
                   </div>
                 </div>
-                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px dashed #cbd5e1;">
-                  <span style="font-size: 0.85rem; font-weight: 700; color: #475569;">تسديد سريع:</span>
+                <div class="direct-payment-quick">
+                  <span style="font-size: 0.85rem; font-weight: 700;">تسديد سريع:</span>
                   <button type="button" class="btn btn-secondary btn-sm" onclick="CustomerProducts.setDirectPaymentAmount(500)">+ 500 ج.م</button>
                   <button type="button" class="btn btn-secondary btn-sm" onclick="CustomerProducts.setDirectPaymentAmount(1000)">+ 1,000 ج.م</button>
                   <button type="button" class="btn btn-secondary btn-sm" onclick="CustomerProducts.setDirectPaymentAmount(2000)">+ 2,000 ج.م</button>
@@ -962,16 +962,16 @@
             <div class="stat-card" style="padding: 16px;">
               <div class="stat-card-header" style="margin-bottom: 6px;">
                 <span class="stat-card-title">صافي الحساب المتبقي</span>
-                <span class="stat-card-icon" style="background: #e0f2fe; color: var(--primary); font-size: 1.1rem;">⚖️</span>
+                <span class="stat-card-icon icon-badge-info">⚖️</span>
               </div>
               <div class="stat-card-value tabular-num" id="supDetailNetRemaining" style="color: var(--danger); font-size: 1.65rem;">0 ج.م</div>
               <div class="stat-card-footer"><span id="supDetailNetHint">الرصيد الفعلي المتبقي</span></div>
             </div>
           </div>
 
-          <div class="card" style="border: 1px solid #a7f3d0; background: #f8fafc; margin-bottom: 20px;">
-            <div class="card-header" style="background: #ecfdf5; border-bottom: 1px solid #d1fae5; padding: 12px 18px;">
-              <div class="card-title" style="color: #065f46; font-size: 1.05rem;">
+          <div class="card direct-payment-card">
+            <div class="card-header direct-payment-header">
+              <div class="card-title direct-payment-title">
                 <span>💵</span>
                 <span>سداد دفعة نقدية لهذا المورد مباشرة</span>
               </div>
@@ -980,11 +980,11 @@
               <form id="directSupplierPaymentForm" onsubmit="event.preventDefault(); Suppliers.handleDirectSupplierPayment();">
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; align-items: flex-end;">
                   <div class="form-group" style="margin-bottom: 0;">
-                    <label class="form-label" for="directSupPayAmount" style="color: #065f46;"><span class="required">*</span> المبلغ المدفوع للمورد (ج.م):</label>
-                    <input type="number" id="directSupPayAmount" class="form-control tabular-num" placeholder="مثال: 5000" min="0.1" step="any" required style="font-size: 1.15rem; font-weight: 800; color: #059669; border-color: #10b981;">
+                    <label class="form-label direct-payment-label" for="directSupPayAmount"><span class="required">*</span> المبلغ المدفوع للمورد (ج.م):</label>
+                    <input type="number" id="directSupPayAmount" class="form-control tabular-num direct-payment-input" placeholder="مثال: 5000" min="0.1" step="any" required>
                   </div>
                   <div class="form-group" style="margin-bottom: 0;">
-                    <label class="form-label" for="directSupPayTreasuryId" style="color: #065f46;">الدفع من (الخزنة / المحفظة):</label>
+                    <label class="form-label direct-payment-label" for="directSupPayTreasuryId">الدفع من (الخزنة / المحفظة):</label>
                     <select id="directSupPayTreasuryId" class="form-control">
                       <option value="cash">💵 الخزنة الرئيسية (كاش)</option>
                       <option value="vodafone_cash">📱 محفظة فودافون كاش</option>
@@ -1003,8 +1003,8 @@
                     <button type="submit" class="btn btn-success btn-lg" style="width: 100%;">💵 تسجيل السداد</button>
                   </div>
                 </div>
-                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px dashed #cbd5e1;">
-                  <span style="font-size: 0.85rem; font-weight: 700; color: #475569;">سداد سريع:</span>
+                <div class="direct-payment-quick">
+                  <span style="font-size: 0.85rem; font-weight: 700;">سداد سريع:</span>
                   <button type="button" class="btn btn-secondary btn-sm" onclick="Suppliers.setDirectSupplierPaymentAmount(1000)">+ 1,000 ج.م</button>
                   <button type="button" class="btn btn-secondary btn-sm" onclick="Suppliers.setDirectSupplierPaymentAmount(2000)">+ 2,000 ج.م</button>
                   <button type="button" class="btn btn-secondary btn-sm" onclick="Suppliers.setDirectSupplierPaymentAmount(5000)">+ 5,000 ج.م</button>
@@ -1015,7 +1015,7 @@
           </div>
 
           <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px;" id="supDetailTabSwitcher">
-            <div style="display: flex; gap: 6px; background: #f1f5f9; padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+            <div class="segmented-bar">
               <button type="button" class="filter-chip active" data-tab="ledger" onclick="Suppliers.setDetailTab('ledger')">🧾 سجل الشراء والبيع والمدفوعات للمورد</button>
               <button type="button" class="filter-chip" data-tab="itemSales" onclick="Suppliers.setDetailTab('itemSales')">🛒 حركة بيع بضاعة هذا المورد للعملاء</button>
             </div>
@@ -1028,7 +1028,7 @@
                 <div id="supLedgerArchivedNotice" style="display: none; font-size: 0.8rem; color: var(--text-muted); font-weight: 700; margin-top: 2px;"></div>
               </div>
               <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-                <div id="supLedgerFilterChips" style="display: flex; gap: 4px; background: #f1f5f9; padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+                <div id="supLedgerFilterChips" class="segmented-bar" style="gap: 4px;">
                   <button type="button" class="filter-chip active" data-filter="all" onclick="Suppliers.setLedgerFilter('all')">الكل</button>
                   <button type="button" class="filter-chip" data-filter="invoice" onclick="Suppliers.setLedgerFilter('invoice')">شراء</button>
                   <button type="button" class="filter-chip" data-filter="sale_to_supplier" onclick="Suppliers.setLedgerFilter('sale_to_supplier')">بيع للمورد</button>
@@ -1063,7 +1063,7 @@
               <div class="card-title"><span>🛒</span><span>حركة بيع بضاعة هذا المورد للعملاء (كاش وشكك)</span></div>
               <input type="text" id="supItemSalesSearchInput" class="form-control" style="font-size: 0.85rem; padding: 6px 12px; max-width: 260px;" placeholder="🔍 بحث بالصنف أو اسم العميل..." oninput="Suppliers.handleItemSalesSearch(this.value)">
             </div>
-            <div id="supItemSalesSummaryBar" style="display: flex; gap: 18px; flex-wrap: wrap; padding: 12px 20px; background: #f8fafc; border-bottom: 1px solid var(--border-light); font-size: 0.9rem;"></div>
+            <div id="supItemSalesSummaryBar" class="summary-strip-subtle"></div>
             <div class="card-body" style="padding: 0;">
               <div class="table-responsive">
                 <table class="data-table">
@@ -1110,14 +1110,14 @@
           <div class="card" style="margin-bottom: 20px;">
             <div class="card-body" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
               <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
-                <div id="treasuryAccountTabs" style="display: flex; gap: 6px; background: #f1f5f9; padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-light); flex-wrap: wrap;">
+                <div id="treasuryAccountTabs" class="segmented-bar">
                   <button type="button" class="filter-chip active" data-account="all" onclick="Treasuries.setAccountFilter('all')">🏦 الكل (3 حسابات)</button>
                   <button type="button" class="filter-chip" data-account="cash" onclick="Treasuries.setAccountFilter('cash')">💵 الخزنة الرئيسية</button>
                   <button type="button" class="filter-chip" data-account="vodafone_cash" onclick="Treasuries.setAccountFilter('vodafone_cash')">📱 فودافون كاش</button>
                   <button type="button" class="filter-chip" data-account="instapay" onclick="Treasuries.setAccountFilter('instapay')">⚡ إنستا باي</button>
                 </div>
 
-                <div id="treasuryDatePresets" style="display: flex; gap: 6px; background: #f1f5f9; padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-light); flex-wrap: wrap;">
+                <div id="treasuryDatePresets" class="segmented-bar">
                   <button type="button" class="filter-chip" data-preset="today" onclick="Treasuries.setDatePreset('today')">📅 اليوم (جرد يومي)</button>
                   <button type="button" class="filter-chip" data-preset="month" onclick="Treasuries.setDatePreset('month')">🗓️ الشهر الحالي</button>
                   <button type="button" class="filter-chip active" data-preset="all" onclick="Treasuries.setDatePreset('all')">📋 الكل</button>
@@ -1258,7 +1258,7 @@
           <div class="card" style="margin-bottom: 18px;">
             <div class="card-body" style="padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;">
               <div style="display: flex; flex-direction: column; gap: 6px;">
-                <div id="budgetPeriodPresets" style="display: flex; gap: 6px; background: #f1f5f9; padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-light); flex-wrap: wrap;">
+                <div id="budgetPeriodPresets" class="segmented-bar">
                   <button type="button" class="filter-chip" data-preset="today" onclick="Budget.setPeriodPreset('today')">📅 اليوم</button>
                   <button type="button" class="filter-chip" data-preset="week" onclick="Budget.setPeriodPreset('week')">📆 هذا الأسبوع</button>
                   <button type="button" class="filter-chip active" data-preset="month" onclick="Budget.setPeriodPreset('month')">🗓️ هذا الشهر</button>
@@ -1438,7 +1438,7 @@
           <!-- فلاتر الفترة الزمنية -->
           <div class="card" style="margin-bottom: 20px;">
             <div class="card-body" style="padding: 14px 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;">
-              <div style="display: flex; gap: 6px; background: #f1f5f9; padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+              <div class="segmented-bar">
                 <button type="button" class="report-period-btn active" data-period="current" onclick="Reports.setPeriodPreset('current')">الشهر الحالي</button>
                 <button type="button" class="report-period-btn" data-period="previous" onclick="Reports.setPeriodPreset('previous')">الشهر السابق</button>
                 <button type="button" class="report-period-btn" data-period="all" onclick="Reports.setPeriodPreset('all')">كافة الفترات</button>
@@ -1708,23 +1708,23 @@
               <div class="card-header"><div class="card-title"><span>⚙️</span><span>حالة قاعدة البيانات المحلية (IndexedDB: TruckPartsDB)</span></div></div>
               <div class="card-body">
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 20px;">
-                  <div style="background: #f8fafc; padding: 14px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+                  <div class="info-tile-subtle">
                     <div style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700;">العملاء</div>
                     <div style="font-size: 1.25rem; font-weight: 900; color: var(--primary);" class="tabular-num" id="backupCustCount">0 عميل</div>
                   </div>
-                  <div style="background: #f8fafc; padding: 14px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+                  <div class="info-tile-subtle">
                     <div style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700;">حركات الشكك</div>
                     <div style="font-size: 1.25rem; font-weight: 900; color: var(--success);" class="tabular-num" id="backupProdCount">0 معاملة</div>
                   </div>
-                  <div style="background: #f8fafc; padding: 14px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+                  <div class="info-tile-subtle">
                     <div style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700;">المخازن والمخزون</div>
                     <div style="font-size: 1.15rem; font-weight: 900; color: var(--text-primary);" class="tabular-num" id="backupInvCount">0 صنف</div>
                   </div>
-                  <div style="background: #f8fafc; padding: 14px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+                  <div class="info-tile-subtle">
                     <div style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700;">الفواتير</div>
                     <div style="font-size: 1.05rem; font-weight: 800; color: var(--text-secondary);" class="tabular-num" id="backupPurCount">0 فاتورة</div>
                   </div>
-                  <div style="background: #f8fafc; padding: 14px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
+                  <div class="info-tile-subtle">
                     <div style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700;">التاريخ</div>
                     <div style="font-size: 1.1rem; font-weight: 800; color: var(--text-secondary);" class="tabular-num" id="backupCurrentDate">-</div>
                   </div>
@@ -1920,7 +1920,7 @@
         <h3 class="modal-title"><span>🖨️</span><span>معاينة وطباعة كشف الحساب / حفظ PDF</span></h3>
         <button class="modal-close-btn" onclick="UI.closeModal('printStatementModal')">✕</button>
       </div>
-      <div class="modal-body" style="background: #f8fafc; padding: 16px; overflow-y: auto;">
+      <div class="modal-body modal-preview-body">
         <div id="printableStatementArea" style="overflow-x: auto;"></div>
       </div>
       <div class="modal-footer" style="flex-wrap: wrap; justify-content: space-between; gap: 10px;">
@@ -1945,7 +1945,7 @@
         <h3 class="modal-title"><span>📄</span><span id="documentPreviewTitle">معاينة وتنزيل المستند</span></h3>
         <button class="modal-close-btn" onclick="UI.closeModal('documentPreviewModal')">✕</button>
       </div>
-      <div class="modal-body" style="background: #f8fafc; padding: 14px; overflow-y: auto;">
+      <div class="modal-body modal-preview-body" style="padding: 14px;">
         <div id="documentPreviewArea" style="overflow-x: auto;"></div>
       </div>
       <div class="modal-footer" style="flex-wrap: wrap; justify-content: space-between; gap: 8px;">
@@ -2022,7 +2022,7 @@
               <input type="number" id="invMinStock" class="form-control" min="0" value="2">
             </div>
           </div>
-          <div style="background: #f8fafc; padding: 12px; border-radius: var(--radius-md); border: 1px solid var(--border-light);" id="invWarehouseStockInputs"></div>
+          <div class="info-tile-subtle" style="padding: 12px;" id="invWarehouseStockInputs"></div>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="UI.closeModal('inventoryModal')">إلغاء</button>
@@ -2336,7 +2336,7 @@
           جاهز للمعاينة والتنزيل مباشرة على الموبايل والكمبيوتر
         </div>
       </div>
-      <div class="modal-body" style="background: #f8fafc; padding: 14px; overflow-y: auto;">
+      <div class="modal-body modal-preview-body" style="padding: 14px;">
         <div id="supplierStatementPreviewArea" style="overflow-x: auto;"></div>
       </div>
       <div class="modal-footer" style="flex-wrap: wrap; justify-content: space-between; gap: 8px;">
@@ -2442,7 +2442,7 @@
             <label class="form-label" for="trNotes">ملاحظات التحويل:</label>
             <input type="text" id="trNotes" class="form-control" placeholder="مثال: سحب من فودافون كاش للخزنة النقدية">
           </div>
-          <div id="transferLivePreviewBox" style="background: #f8fafc; border: 1px solid var(--border-light); border-radius: var(--radius-md); padding: 12px; font-size: 0.86rem;"></div>
+          <div id="transferLivePreviewBox" class="info-tile-subtle" style="padding: 12px; font-size: 0.86rem;"></div>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="UI.closeModal('internalTransferModal')">إلغاء</button>

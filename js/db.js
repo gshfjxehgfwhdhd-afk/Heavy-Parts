@@ -783,22 +783,75 @@ async function deleteProduct(productId) {
   const id = Number(productId);
   const db = await openDatabase();
   const hasTrStore = db.objectStoreNames.contains('treasuryTransactions');
-  if (!hasTrStore) return deleteFromStore('products', id);
+  const hasInvStore = db.objectStoreNames.contains('inventory');
 
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['products', 'treasuryTransactions'], 'readwrite');
-    tx.objectStore('products').delete(id);
-    const trStore = tx.objectStore('treasuryTransactions');
-    if (trStore.indexNames.contains('refKey')) {
-      const curReq = trStore.index('refKey').openCursor(IDBKeyRange.only(`products:${id}`));
-      curReq.onsuccess = (e) => {
-        const cursor = e.target.result;
-        if (cursor) {
-          cursor.delete();
-          cursor.continue();
+    const stores = ['products'];
+    if (hasInvStore) stores.push('inventory');
+    if (hasTrStore) stores.push('treasuryTransactions');
+
+    const tx = db.transaction(stores, 'readwrite');
+    const prodStore = tx.objectStore('products');
+    const invStore = hasInvStore ? tx.objectStore('inventory') : null;
+
+    const getReq = prodStore.get(id);
+    getReq.onsuccess = () => {
+      const prod = getReq.result;
+
+      // استرجاع الكميات المباعة للمخزن إذا كان السجل فاتورة مبيعات / صنفاً مرتبطاً بالمخزون (وليس دفعة سداد)
+      if (prod && invStore && prod.type !== 'payment' && (Number(prod.price) || 0) >= 0) {
+        const restoreByInv = new Map();
+        const addRestore = (invIdRaw, whIdRaw, qtyRaw) => {
+          const invId = Number(invIdRaw);
+          const whId = whIdRaw ? Number(whIdRaw) : null;
+          const qty = Number(qtyRaw) || 0;
+          if (!invId || !whId || qty <= 0) return;
+          if (!restoreByInv.has(invId)) restoreByInv.set(invId, new Map());
+          const whMap = restoreByInv.get(invId);
+          whMap.set(whId, (whMap.get(whId) || 0) + qty);
+        };
+
+        if (Array.isArray(prod.items) && prod.items.length > 0) {
+          for (const it of prod.items) {
+            addRestore(it && it.inventoryId, (it && it.warehouseId) || prod.warehouseId, (it && it.qty) || 1);
+          }
+        } else if (prod.inventoryId && prod.warehouseId) {
+          addRestore(prod.inventoryId, prod.warehouseId, prod.qty || 1);
         }
-      };
-    }
+
+        const now = new Date().toISOString();
+        for (const [invId, whMap] of restoreByInv.entries()) {
+          const invReq = invStore.get(invId);
+          invReq.onsuccess = () => {
+            const inv = invReq.result;
+            if (inv) {
+              const stockMap = { ...(inv.stockByWarehouse || {}) };
+              for (const [whId, qty] of whMap.entries()) {
+                stockMap[whId] = (Number(stockMap[whId]) || 0) + qty;
+              }
+              invStore.put({ ...inv, stockByWarehouse: stockMap, updatedAt: now });
+            }
+          };
+        }
+      }
+
+      prodStore.delete(id);
+
+      if (hasTrStore) {
+        const trStore = tx.objectStore('treasuryTransactions');
+        if (trStore.indexNames.contains('refKey')) {
+          const curReq = trStore.index('refKey').openCursor(IDBKeyRange.only(`products:${id}`));
+          curReq.onsuccess = (e) => {
+            const cursor = e.target.result;
+            if (cursor) {
+              cursor.delete();
+              cursor.continue();
+            }
+          };
+        }
+      }
+    };
+
     tx.oncomplete = () => resolve(true);
     tx.onerror = (e) => reject(e.target.error);
   });
@@ -969,21 +1022,31 @@ async function deductWarehouseStockItems(warehouseId, items) {
   const list = Array.isArray(items) ? items.filter((it) => it && it.inventoryId && (Number(it.qty) || 0) > 0) : [];
   if (!whId || list.length === 0) return true;
 
+  // تجميع الكميات لكل صنف قبل التحديث لتجنب تضارب القراءة عند تكرار نفس الصنف
+  const qtyByInv = new Map();
+  for (const item of list) {
+    const invId = Number(item.inventoryId);
+    const qty = Number(item.qty) || 0;
+    if (invId && qty > 0) {
+      qtyByInv.set(invId, (qtyByInv.get(invId) || 0) + qty);
+    }
+  }
+  if (qtyByInv.size === 0) return true;
+
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(['inventory'], 'readwrite');
     const invStore = tx.objectStore('inventory');
     const now = new Date().toISOString();
 
-    for (const item of list) {
-      const qty = Number(item.qty) || 0;
-      const req = invStore.get(Number(item.inventoryId));
+    for (const [invId, totalQty] of qtyByInv.entries()) {
+      const req = invStore.get(invId);
       req.onsuccess = () => {
         const inv = req.result;
         if (inv) {
           const stockMap = { ...(inv.stockByWarehouse || {}) };
           const current = Number(stockMap[whId]) || 0;
-          stockMap[whId] = Math.max(0, current - qty);
+          stockMap[whId] = Math.max(0, current - totalQty);
           invStore.put({ ...inv, stockByWarehouse: stockMap, updatedAt: now });
         }
       };
@@ -1077,7 +1140,8 @@ async function addPurchaseInvoice(invoice) {
   const db = await openDatabase();
   const supplierId = Number(invoice.supplierId);
   const warehouseId = Number(invoice.warehouseId);
-  const items = Array.isArray(invoice.items) ? invoice.items : [];
+  const rawItems = Array.isArray(invoice.items) ? invoice.items : [];
+  const items = rawItems.map((it) => ({ ...it }));
   const totalAmount = items.reduce((sum, it) => sum + ((Number(it.qty) || 0) * (Number(it.unitCost) || 0)), 0);
   const paidAmount = Math.max(0, Number(invoice.paidAmount) || 0);
   const remainingAmount = Math.max(0, totalAmount - paidAmount);
@@ -1109,8 +1173,17 @@ async function addPurchaseInvoice(invoice) {
       createdAt,
     };
 
-    const purReq = purStore.add(record);
     let createdId = null;
+    let pendingNewInvAdds = 0;
+    let itemsLinkedUpdated = false;
+
+    const syncCreatedIdsToPurchaseRecord = () => {
+      if (createdId !== null && pendingNewInvAdds === 0 && itemsLinkedUpdated) {
+        purStore.put({ id: createdId, ...record });
+      }
+    };
+
+    const purReq = purStore.add(record);
     purReq.onsuccess = () => {
       createdId = purReq.result;
       if (hasTrStore && paidAmount > 0) {
@@ -1131,47 +1204,72 @@ async function addPurchaseInvoice(invoice) {
           createdAt,
         });
       }
+      syncCreatedIdsToPurchaseRecord();
     };
 
-    // زيادة الكمية في المخزن المحدد وتحديث سعر التكلفة لكل صنف
-    for (const item of items) {
+    // تجميع الأصناف الموجودة مسبقاً لتجنب تضارب التحديث إذا تكرر نفس الصنف داخل الفاتورة
+    const existingInvUpdates = new Map();
+    const newInvItems = [];
+
+    items.forEach((item, idx) => {
       const qty = Number(item.qty) || 0;
       const unitCost = Number(item.unitCost) || 0;
       const unitSell = Number(item.unitSell) || 0;
-      if (qty <= 0) continue;
+      if (qty <= 0) return;
 
       if (item.inventoryId) {
-        const invReq = invStore.get(Number(item.inventoryId));
-        invReq.onsuccess = () => {
-          const inv = invReq.result;
-          if (inv) {
-            const stockMap = { ...(inv.stockByWarehouse || {}) };
-            stockMap[warehouseId] = (Number(stockMap[warehouseId]) || 0) + qty;
-            invStore.put({
-              ...inv,
-              costPrice: unitCost > 0 ? unitCost : inv.costPrice,
-              sellPrice: unitSell > 0 ? unitSell : inv.sellPrice,
-              stockByWarehouse: stockMap,
-              updatedAt: new Date().toISOString(),
-            });
-          }
-        };
-      } else if (item.name) {
-        // إنشاء الصنف تلقائياً في المخزون إذا كان جديداً
-        const stockMap = {};
-        stockMap[warehouseId] = qty;
-        invStore.add({
-          name: item.name.trim(),
-          category: (item.category || 'الحدادة').trim(),
-          unit: 'قطعة',
-          costPrice: unitCost,
-          sellPrice: unitSell > 0 ? unitSell : Math.round(unitCost * 1.25),
-          minStock: 2,
-          stockByWarehouse: stockMap,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
+        const invId = Number(item.inventoryId);
+        const prev = existingInvUpdates.get(invId) || { qty: 0, unitCost: 0, unitSell: 0 };
+        existingInvUpdates.set(invId, {
+          qty: prev.qty + qty,
+          unitCost: unitCost > 0 ? unitCost : prev.unitCost,
+          unitSell: unitSell > 0 ? unitSell : prev.unitSell,
         });
+      } else if (item.name) {
+        newInvItems.push({ idx, item, qty, unitCost, unitSell });
       }
+    });
+
+    const now = new Date().toISOString();
+    for (const [invId, agg] of existingInvUpdates.entries()) {
+      const invReq = invStore.get(invId);
+      invReq.onsuccess = () => {
+        const inv = invReq.result;
+        if (inv) {
+          const stockMap = { ...(inv.stockByWarehouse || {}) };
+          stockMap[warehouseId] = (Number(stockMap[warehouseId]) || 0) + agg.qty;
+          invStore.put({
+            ...inv,
+            costPrice: agg.unitCost > 0 ? agg.unitCost : inv.costPrice,
+            sellPrice: agg.unitSell > 0 ? agg.unitSell : inv.sellPrice,
+            stockByWarehouse: stockMap,
+            updatedAt: now,
+          });
+        }
+      };
+    }
+
+    pendingNewInvAdds = newInvItems.length;
+    for (const entry of newInvItems) {
+      const stockMap = {};
+      stockMap[warehouseId] = entry.qty;
+      const addReq = invStore.add({
+        name: entry.item.name.trim(),
+        category: (entry.item.category || 'الحدادة').trim(),
+        unit: 'قطعة',
+        costPrice: entry.unitCost,
+        sellPrice: entry.unitSell > 0 ? entry.unitSell : Math.round(entry.unitCost * 1.25),
+        minStock: 2,
+        stockByWarehouse: stockMap,
+        createdAt: now,
+        updatedAt: now,
+      });
+      addReq.onsuccess = () => {
+        items[entry.idx].inventoryId = addReq.result;
+        itemsLinkedUpdated = true;
+        pendingNewInvAdds -= 1;
+        syncCreatedIdsToPurchaseRecord();
+      };
     }
 
     tx.oncomplete = () => resolve({ id: createdId, ...record });
@@ -1300,25 +1398,31 @@ async function addSupplierSaleOrReturn(sale) {
       }
     };
 
-    // خصم الكمية المباعة/المرتجعة للمورد من المخزن المحدد
+    // خصم الكمية المباعة/المرتجعة للمورد من المخزن المحدد (مع تجميع التكرارات)
+    const deductByInv = new Map();
     for (const item of items) {
       const qty = Number(item.qty) || 0;
       if (item.inventoryId && warehouseId && qty > 0) {
-        const invReq = invStore.get(Number(item.inventoryId));
-        invReq.onsuccess = () => {
-          const inv = invReq.result;
-          if (inv) {
-            const stockMap = { ...(inv.stockByWarehouse || {}) };
-            const current = Number(stockMap[warehouseId]) || 0;
-            stockMap[warehouseId] = Math.max(0, current - qty);
-            invStore.put({
-              ...inv,
-              stockByWarehouse: stockMap,
-              updatedAt: new Date().toISOString(),
-            });
-          }
-        };
+        const invId = Number(item.inventoryId);
+        deductByInv.set(invId, (deductByInv.get(invId) || 0) + qty);
       }
+    }
+    const now = new Date().toISOString();
+    for (const [invId, totalQty] of deductByInv.entries()) {
+      const invReq = invStore.get(invId);
+      invReq.onsuccess = () => {
+        const inv = invReq.result;
+        if (inv) {
+          const stockMap = { ...(inv.stockByWarehouse || {}) };
+          const current = Number(stockMap[warehouseId]) || 0;
+          stockMap[warehouseId] = Math.max(0, current - totalQty);
+          invStore.put({
+            ...inv,
+            stockByWarehouse: stockMap,
+            updatedAt: now,
+          });
+        }
+      };
     }
 
     tx.oncomplete = () => resolve({ id: createdId, ...record });
@@ -1330,22 +1434,68 @@ async function deletePurchaseRecord(id) {
   const numId = Number(id);
   const db = await openDatabase();
   const hasTrStore = db.objectStoreNames.contains('treasuryTransactions');
-  if (!hasTrStore) return deleteFromStore('purchases', numId);
+  const hasInvStore = db.objectStoreNames.contains('inventory');
 
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['purchases', 'treasuryTransactions'], 'readwrite');
-    tx.objectStore('purchases').delete(numId);
-    const trStore = tx.objectStore('treasuryTransactions');
-    if (trStore.indexNames.contains('refKey')) {
-      const curReq = trStore.index('refKey').openCursor(IDBKeyRange.only(`purchases:${numId}`));
-      curReq.onsuccess = (e) => {
-        const cursor = e.target.result;
-        if (cursor) {
-          cursor.delete();
-          cursor.continue();
+    const stores = ['purchases'];
+    if (hasInvStore) stores.push('inventory');
+    if (hasTrStore) stores.push('treasuryTransactions');
+
+    const tx = db.transaction(stores, 'readwrite');
+    const purStore = tx.objectStore('purchases');
+    const invStore = hasInvStore ? tx.objectStore('inventory') : null;
+
+    const getReq = purStore.get(numId);
+    getReq.onsuccess = () => {
+      const rec = getReq.result;
+
+      // عكس أثر المخزون عند حذف فاتورة شراء أو بيع/مرتجع للمورد
+      if (rec && invStore && rec.warehouseId && Array.isArray(rec.items) && rec.type !== 'payment') {
+        const whId = Number(rec.warehouseId);
+        const isSaleToSup = rec.type === 'sale_to_supplier';
+        const deltaByInv = new Map();
+
+        for (const it of rec.items) {
+          const invId = it && it.inventoryId ? Number(it.inventoryId) : 0;
+          const qty = Number(it && it.qty) || 0;
+          if (invId && qty > 0) {
+            const delta = isSaleToSup ? qty : -qty;
+            deltaByInv.set(invId, (deltaByInv.get(invId) || 0) + delta);
+          }
         }
-      };
-    }
+
+        const now = new Date().toISOString();
+        for (const [invId, delta] of deltaByInv.entries()) {
+          const invReq = invStore.get(invId);
+          invReq.onsuccess = () => {
+            const inv = invReq.result;
+            if (inv) {
+              const stockMap = { ...(inv.stockByWarehouse || {}) };
+              const current = Number(stockMap[whId]) || 0;
+              stockMap[whId] = Math.max(0, current + delta);
+              invStore.put({ ...inv, stockByWarehouse: stockMap, updatedAt: now });
+            }
+          };
+        }
+      }
+
+      purStore.delete(numId);
+
+      if (hasTrStore) {
+        const trStore = tx.objectStore('treasuryTransactions');
+        if (trStore.indexNames.contains('refKey')) {
+          const curReq = trStore.index('refKey').openCursor(IDBKeyRange.only(`purchases:${numId}`));
+          curReq.onsuccess = (e) => {
+            const cursor = e.target.result;
+            if (cursor) {
+              cursor.delete();
+              cursor.continue();
+            }
+          };
+        }
+      }
+    };
+
     tx.oncomplete = () => resolve(true);
     tx.onerror = (e) => reject(e.target.error);
   });
@@ -1739,15 +1889,50 @@ async function deleteCashSale(id) {
   const numId = Number(id);
   const db = await openDatabase();
   const hasTrStore = db.objectStoreNames.contains('treasuryTransactions');
+  const hasInvStore = db.objectStoreNames.contains('inventory');
 
   return new Promise((resolve, reject) => {
-    const stores = hasTrStore ? ['cashSales', 'products', 'treasuryTransactions'] : ['cashSales', 'products'];
+    const stores = ['cashSales', 'products'];
+    if (hasInvStore) stores.push('inventory');
+    if (hasTrStore) stores.push('treasuryTransactions');
+
     const tx = db.transaction(stores, 'readwrite');
     const saleStore = tx.objectStore('cashSales');
+    const invStore = hasInvStore ? tx.objectStore('inventory') : null;
     const getReq = saleStore.get(numId);
 
     getReq.onsuccess = () => {
       const sale = getReq.result;
+
+      // استرجاع الكميات المباعة للمخزون بدقة (مع تجميع التكرارات)
+      if (sale && invStore && Array.isArray(sale.items)) {
+        const restoreByInv = new Map();
+        for (const item of sale.items) {
+          const invId = item && item.inventoryId ? Number(item.inventoryId) : 0;
+          const whId = Number((item && item.warehouseId) || sale.warehouseId || 0);
+          const qty = Number(item && item.qty) || 1;
+          if (!invId || !whId || qty <= 0) continue;
+          if (!restoreByInv.has(invId)) restoreByInv.set(invId, new Map());
+          const whMap = restoreByInv.get(invId);
+          whMap.set(whId, (whMap.get(whId) || 0) + qty);
+        }
+
+        const now = new Date().toISOString();
+        for (const [invId, whMap] of restoreByInv.entries()) {
+          const invReq = invStore.get(invId);
+          invReq.onsuccess = () => {
+            const inv = invReq.result;
+            if (inv) {
+              const stockMap = { ...(inv.stockByWarehouse || {}) };
+              for (const [whId, qty] of whMap.entries()) {
+                stockMap[whId] = (Number(stockMap[whId]) || 0) + qty;
+              }
+              invStore.put({ ...inv, stockByWarehouse: stockMap, updatedAt: now });
+            }
+          };
+        }
+      }
+
       saleStore.delete(numId);
 
       if (sale && sale.shekekProductId) {
@@ -3094,6 +3279,7 @@ async function getArchiveBatchDetails(batchId) {
         seen.add(Number(t.id));
         records.push({
           ...t,
+          productName: t.productName || t.itemName || 'صنف غير محدد',
           fromWarehouseName: whMap[Number(t.fromWarehouseId)] || `مخزن #${t.fromWarehouseId}`,
           toWarehouseName: whMap[Number(t.toWarehouseId)] || `مخزن #${t.toWarehouseId}`,
         });
@@ -3103,6 +3289,7 @@ async function getArchiveBatchDetails(batchId) {
       if (Number(t.archiveBatchId) === numBatchId && !seen.has(Number(t.id))) {
         records.push({
           ...t,
+          productName: t.productName || t.itemName || 'صنف غير محدد',
           fromWarehouseName: whMap[Number(t.fromWarehouseId)] || `مخزن #${t.fromWarehouseId}`,
           toWarehouseName: whMap[Number(t.toWarehouseId)] || `مخزن #${t.toWarehouseId}`,
         });

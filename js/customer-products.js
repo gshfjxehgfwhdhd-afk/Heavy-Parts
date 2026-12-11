@@ -805,15 +805,15 @@ const CustomerProducts = {
         if (isPayment) {
           const tMeta = getTreasuryAccountMeta(prod.treasuryId || 'cash');
           return `
-            <tr id="productRow_${prod.id}" style="background-color: #f0fdf4;">
+            <tr id="productRow_${prod.id}" class="row-tint-payment">
               <td style="font-weight: 700; font-family: var(--font-numeric); color: var(--text-muted);">${index + 1}</td>
               <td>
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                  <span class="badge" style="background: #dcfce7; color: #166534; font-size: 0.8rem; padding: 2px 8px; border-radius: 4px; font-weight: 700;">
+                  <span class="badge row-tint-payment-badge">
                     💵 سداد دفعة
                   </span>
                   <span class="treasury-pill treasury-pill-${tMeta.id}">${tMeta.icon} ${UI.escapeHtml(tMeta.shortName)}</span>
-                  <span style="font-weight: 700; font-size: 0.95rem; color: #166534;">
+                  <span class="row-tint-payment-title" style="font-size: 0.95rem;">
                     ${UI.escapeHtml(prod.name)}
                   </span>
                 </div>
@@ -871,7 +871,7 @@ const CustomerProducts = {
       // تذييل الجدول بالإجمالي الكلي لحساب العميل
       if (tableFoot) {
         tableFoot.innerHTML = `
-          <tr style="background: #f8fafc; font-weight: 800; border-top: 2px solid var(--border-medium);">
+          <tr class="table-foot-summary">
             <td colspan="3" style="text-align: right; padding: 12px 18px; font-size: 0.95rem;">
               إجمالي المسحوبات الكلي (${purchasesCount} صنف):
               <span style="color: var(--danger); font-size: 1.05rem; margin-right: 6px;">${UI.formatCurrency(totalPurchases)}</span>
