@@ -58,7 +58,7 @@ const Auth = {
 
   canAccessView(viewName) {
     if (this.isManager()) return true;
-    const cashierViews = ['dashboard', 'sales', 'customers', 'customer-details'];
+    const cashierViews = ['dashboard', 'sales', 'customers', 'customer-details', 'archive'];
     return cashierViews.includes(viewName);
   },
 

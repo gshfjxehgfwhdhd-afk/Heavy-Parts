@@ -15,6 +15,9 @@ const Suppliers = {
   supplierSaleDraftItems: [],
   inventoryCache: [],
   searchQuery: '',
+  globalRegFilterType: 'all', // 'all' | 'invoice' | 'sale_to_supplier' | 'payment'
+  globalRegSupplierId: 'all',
+  globalRegSearchQuery: '',
   _detailReportCache: null,
   statementMode: 'detailed', // 'detailed' | 'summary'
 
@@ -79,6 +82,7 @@ const Suppliers = {
     await this.renderSummaryStats();
     await this.renderSuppliersAlerts();
     await this.renderSuppliersList();
+    await this.renderGlobalInvoicesRegister();
   },
 
   async refreshActiveViews() {
@@ -88,8 +92,10 @@ const Suppliers = {
     await this.renderSummaryStats();
     await this.renderSuppliersAlerts();
     await this.renderSuppliersList();
+    await this.renderGlobalInvoicesRegister();
     if (typeof Dashboard !== 'undefined') await Dashboard.render();
     if (typeof Treasuries !== 'undefined' && Auth.isManager()) await Treasuries.render();
+    if (typeof Archive !== 'undefined') await Archive.render();
   },
 
   async renderSummaryStats() {
@@ -414,7 +420,24 @@ const Suppliers = {
     const tbody = document.getElementById('supDetailLedgerBody');
     if (!tbody || !this._detailReportCache) return;
 
-    let rows = [...this._detailReportCache.ledger];
+    const allLedgerRows = this._detailReportCache.ledger || [];
+    const activeBaseRows = allLedgerRows.filter((r) => !r.isArchived);
+    const archivedCount = allLedgerRows.length - activeBaseRows.length;
+
+    const archNoticeEl = document.getElementById('supLedgerArchivedNotice');
+    if (archNoticeEl) {
+      if (archivedCount > 0) {
+        archNoticeEl.style.display = 'block';
+        archNoticeEl.textContent = `ℹ️ توجد ${UI.formatNumber(archivedCount)} معاملة مرحلة للأرشيف (محسوبة بالكامل ضمن الرصيد أعلاه)`;
+      } else {
+        archNoticeEl.style.display = 'none';
+      }
+    }
+
+    const archBtn = document.getElementById('archiveSupLedgerBtn');
+    if (archBtn) archBtn.disabled = activeBaseRows.length === 0;
+
+    let rows = [...activeBaseRows];
 
     if (this.ledgerFilterType !== 'all') {
       rows = rows.filter((r) => {
@@ -441,7 +464,9 @@ const Suppliers = {
       tbody.innerHTML = `
         <tr>
           <td colspan="7" style="text-align: center; padding: 32px; color: var(--text-muted);">
-            لا توجد معاملات شراء أو بيع أو مدفوعات مطابقة لهذا المورد.
+            ${activeBaseRows.length === 0 && archivedCount > 0
+              ? 'جميع معاملات هذا المورد مرحّلة حالياً إلى الأرشيف. الجدول جاهز لاستقبال معاملات جديدة.'
+              : 'لا توجد معاملات شراء أو بيع أو مدفوعات مطابقة لهذا المورد.'}
           </td>
         </tr>
       `;
@@ -1802,5 +1827,383 @@ const Suppliers = {
     }
 
     await UI.copyAndShareWhatsApp(lines.join('\n'), supplier.phone || '');
+  },
+
+  // ==========================================================================
+  // سجل فواتير الموردين العام + الأرشفة (Global Supplier Invoices Register)
+  // ==========================================================================
+
+  setGlobalRegisterFilter(type) {
+    this.globalRegFilterType = ['all', 'invoice', 'sale_to_supplier', 'payment'].includes(type) ? type : 'all';
+    document.querySelectorAll('#supGlobalRegTypeTabs .filter-chip').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.type === this.globalRegFilterType);
+    });
+    this.renderGlobalInvoicesRegister();
+  },
+
+  setGlobalRegisterSupplier(supplierId) {
+    this.globalRegSupplierId = supplierId || 'all';
+    this.renderGlobalInvoicesRegister();
+  },
+
+  handleGlobalRegisterSearch(val) {
+    this.globalRegSearchQuery = (val || '').trim();
+    this.renderGlobalInvoicesRegister();
+  },
+
+  async renderGlobalInvoicesRegister() {
+    const tbody = document.getElementById('suppliersGlobalRegisterBody');
+    if (!tbody) return;
+
+    const [activeRecords, allSuppliers] = await Promise.all([
+      getActiveSupplierPurchases(),
+      getAllSuppliers(),
+    ]);
+
+    const supSelect = document.getElementById('supGlobalRegSupplierFilter');
+    if (supSelect) {
+      const prevVal = this.globalRegSupplierId || 'all';
+      supSelect.innerHTML =
+        '<option value="all">كل الموردين</option>' +
+        allSuppliers.map((s) => `<option value="${s.id}">${UI.escapeHtml(s.name)}</option>`).join('');
+      if (prevVal !== 'all' && allSuppliers.some((s) => String(s.id) === String(prevVal))) {
+        supSelect.value = String(prevVal);
+      } else {
+        this.globalRegSupplierId = 'all';
+        supSelect.value = 'all';
+      }
+    }
+
+    let invoiceCount = 0;
+    let invoiceTotal = 0;
+    let saleCount = 0;
+    let saleTotal = 0;
+    let payCount = 0;
+    let payTotal = 0;
+
+    for (const r of activeRecords) {
+      const t = r.type || 'invoice';
+      if (t === 'payment') {
+        payCount += 1;
+        payTotal += Number(r.paidAmount) || 0;
+      } else if (t === 'sale_to_supplier') {
+        saleCount += 1;
+        saleTotal += Number(r.totalAmount) || 0;
+      } else {
+        invoiceCount += 1;
+        invoiceTotal += Number(r.totalAmount) || 0;
+      }
+    }
+
+    document.querySelectorAll('#supGlobalRegTypeTabs .filter-chip').forEach((btn) => {
+      const t = btn.dataset.type;
+      btn.classList.toggle('active', t === this.globalRegFilterType);
+      if (t === 'all') btn.textContent = `الكل (${UI.formatNumber(activeRecords.length)})`;
+      else if (t === 'invoice') btn.textContent = `🧾 شراء (${UI.formatNumber(invoiceCount)})`;
+      else if (t === 'sale_to_supplier') btn.textContent = `📤 بيع للمورد (${UI.formatNumber(saleCount)})`;
+      else if (t === 'payment') btn.textContent = `💵 مدفوعات (${UI.formatNumber(payCount)})`;
+    });
+
+    const summaryEl = document.getElementById('supGlobalRegSummary');
+    if (summaryEl) {
+      summaryEl.textContent =
+        activeRecords.length > 0
+          ? `${UI.formatNumber(activeRecords.length)} معاملة نشطة في السجل العام`
+          : 'لا توجد فواتير موردين نشطة حالياً (تم ترحيل السجل للأرشيف أو لم يتم تسجيل فواتير بعد)';
+    }
+
+    const totalsBar = document.getElementById('supGlobalRegTotalsBar');
+    if (totalsBar) {
+      totalsBar.innerHTML = `
+        <span>🧾 فواتير الشراء: <strong style="color: var(--danger);">${UI.formatCurrency(invoiceTotal)}</strong></span>
+        <span class="strip-sep">|</span>
+        <span>📤 بيع / مرتجع للمورد: <strong style="color: var(--primary);">${UI.formatCurrency(saleTotal)}</strong></span>
+        <span class="strip-sep">|</span>
+        <span>💵 مدفوعات نقدية: <strong style="color: var(--success);">${UI.formatCurrency(payTotal)}</strong></span>
+      `;
+    }
+
+    const archiveBtn = document.getElementById('archiveSupplierRegBtn');
+    if (archiveBtn) archiveBtn.disabled = activeRecords.length === 0;
+
+    let rows = activeRecords;
+    if (this.globalRegFilterType !== 'all') {
+      rows = rows.filter((r) => (r.type || 'invoice') === this.globalRegFilterType);
+    }
+    if (this.globalRegSupplierId && this.globalRegSupplierId !== 'all') {
+      rows = rows.filter((r) => String(r.supplierId) === String(this.globalRegSupplierId));
+    }
+    if (this.globalRegSearchQuery) {
+      const q = UI.normalizeText(this.globalRegSearchQuery);
+      rows = rows.filter((r) => {
+        const itemsText = (r.items || []).map((it) => it.name).join(' ');
+        return (
+          UI.normalizeText(r.invoiceNumber).includes(q) ||
+          UI.normalizeText(r.supplierName).includes(q) ||
+          UI.normalizeText(r.warehouseName).includes(q) ||
+          UI.normalizeText(r.notes).includes(q) ||
+          UI.normalizeText(itemsText).includes(q) ||
+          UI.normalizeText(r.date).includes(q)
+        );
+      });
+    }
+
+    this._lastGlobalRegisterRows = rows;
+
+    if (rows.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="8" style="text-align: center; padding: 34px 16px; color: var(--text-muted);">
+            <div style="font-size: 1.5rem; margin-bottom: 6px;">📦</div>
+            <div style="font-weight: 800; color: var(--text-primary); margin-bottom: 4px;">
+              ${activeRecords.length > 0 ? 'لا توجد معاملات مطابقة للفلتر الحالي' : 'سجل فواتير الموردين فارغ وجاهز لاستقبال فواتير جديدة'}
+            </div>
+            <div style="font-size: 0.84rem; margin-bottom: 12px;">
+              ${activeRecords.length > 0 ? 'غيّر نوع التصنيف أو مسح البحث لعرض المعاملات.' : 'كل فواتير الشراء والمدفوعات السابقة محفوظة بأمان في الأرشيف دون المساس بأرصدة الموردين.'}
+            </div>
+            ${
+              activeRecords.length === 0
+                ? '<button type="button" class="btn btn-secondary btn-sm" onclick="App.navigateTo(\'archive\')">🗂️ استعراض الأرشيف</button>'
+                : '<button type="button" class="btn btn-secondary btn-sm" onclick="Suppliers.setGlobalRegisterFilter(\'all\')">عرض الكل</button>'
+            }
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    tbody.innerHTML = rows
+      .map((r, idx) => {
+        const type = r.type || 'invoice';
+        const supNameHtml = `
+          <a href="#supplier/${r.supplierId}" onclick="event.preventDefault(); App.navigateToSupplier(${r.supplierId});" style="font-weight: 800; color: var(--primary); text-decoration: underline;">
+            ${UI.escapeHtml(r.supplierName)}
+          </a>
+        `;
+
+        if (type === 'payment') {
+          const tMeta = getTreasuryAccountMeta(r.treasuryId || 'cash');
+          return `
+            <tr style="background: #f0fdf4;">
+              <td class="tabular-num" style="color: var(--text-muted); font-weight: 700;">${idx + 1}</td>
+              <td>
+                <div style="font-weight: 800; color: #166534;">💵 سداد دفعة</div>
+                <div class="tabular-num" style="font-size: 0.78rem; color: var(--text-muted);">${UI.escapeHtml(r.invoiceNumber || '')}</div>
+              </td>
+              <td>${supNameHtml}</td>
+              <td>
+                <span class="treasury-pill treasury-pill-${tMeta.id}">${tMeta.icon} ${UI.escapeHtml(tMeta.shortName)}</span>
+                <div style="font-size: 0.82rem; color: #166534; margin-top: 3px;">${UI.escapeHtml(r.notes || 'سداد دفعة للمورد')}</div>
+              </td>
+              <td class="tabular-num">${UI.formatDate(r.date)}</td>
+              <td class="table-amount">-</td>
+              <td class="table-amount" style="color: var(--success);">- ${UI.formatCurrency(r.paidAmount)}</td>
+              <td>
+                <div class="table-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="App.navigateToSupplier(${r.supplierId})" title="صفحة المورد">📂</button>
+                  <button type="button" class="btn btn-danger btn-sm" onclick="Suppliers.deletePurchasePrompt(${r.id})" title="حذف">🗑️</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }
+
+        const itemsSummary = (r.items || [])
+          .map((it) => `${UI.escapeHtml(it.name)} (×${UI.formatNumber(it.qty)})`)
+          .join('، ');
+
+        if (type === 'sale_to_supplier') {
+          const deduction = (Number(r.totalAmount) || 0) - (Number(r.paidAmount) || 0);
+          return `
+            <tr style="background: #eff6ff;">
+              <td class="tabular-num" style="color: var(--text-muted); font-weight: 700;">${idx + 1}</td>
+              <td>
+                <div style="font-weight: 800; color: #1e40af;">📤 بيع / مرتجع</div>
+                <div class="tabular-num" style="font-size: 0.78rem; color: var(--text-muted);">${UI.escapeHtml(r.invoiceNumber || '')}</div>
+              </td>
+              <td>${supNameHtml}</td>
+              <td>
+                <div style="font-size: 0.78rem; color: #1e40af; font-weight: 700;">من مخزن: ${UI.escapeHtml(r.warehouseName || '-')}</div>
+                <div style="font-size: 0.84rem; font-weight: 600;">${itemsSummary || '-'}</div>
+              </td>
+              <td class="tabular-num">${UI.formatDate(r.date)}</td>
+              <td class="table-amount" style="color: var(--primary);">${UI.formatCurrency(r.totalAmount)}</td>
+              <td class="table-amount" style="color: var(--primary);">
+                <div>خصم: ${UI.formatCurrency(deduction)}</div>
+                ${Number(r.paidAmount) > 0 ? `<div style="font-size: 0.76rem; color: var(--success);">استلمنا: ${UI.formatCurrency(r.paidAmount)}</div>` : ''}
+              </td>
+              <td>
+                <div class="table-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="Suppliers.printSupplierSaleInvoice(${r.id})" title="طباعة / PDF">🖨️</button>
+                  <button type="button" class="btn btn-danger btn-sm" onclick="Suppliers.deletePurchasePrompt(${r.id})" title="حذف">🗑️</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }
+
+        const rem = Math.max(0, (Number(r.totalAmount) || 0) - (Number(r.paidAmount) || 0));
+        return `
+          <tr>
+            <td class="tabular-num" style="color: var(--text-muted); font-weight: 700;">${idx + 1}</td>
+            <td>
+              <div style="font-weight: 800; color: var(--text-primary);">🧾 فاتورة شراء</div>
+              <div class="tabular-num" style="font-size: 0.78rem; color: var(--text-muted);">${UI.escapeHtml(r.invoiceNumber || '')}</div>
+            </td>
+            <td>${supNameHtml}</td>
+            <td>
+              <div style="font-size: 0.78rem; color: var(--primary); font-weight: 700;">إلى مخزن: ${UI.escapeHtml(r.warehouseName || '-')}</div>
+              <div style="font-size: 0.84rem; font-weight: 600;">${itemsSummary || '-'}</div>
+            </td>
+            <td class="tabular-num">${UI.formatDate(r.date)}</td>
+            <td class="table-amount" style="color: var(--danger);">${UI.formatCurrency(r.totalAmount)}</td>
+            <td class="table-amount">
+              <div style="color: var(--success);">مدفوع: ${UI.formatCurrency(r.paidAmount)}</div>
+              <div style="font-size: 0.78rem; color: ${rem > 0 ? 'var(--danger)' : 'var(--success)'};">متبقي: ${UI.formatCurrency(rem)}</div>
+            </td>
+            <td>
+              <div class="table-actions">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="Suppliers.printPurchaseInvoice(${r.id})" title="طباعة / PDF">🖨️</button>
+                <button type="button" class="btn btn-danger btn-sm" onclick="Suppliers.deletePurchasePrompt(${r.id})" title="حذف">🗑️</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+  },
+
+  async printGlobalRegisterPDF() {
+    const rows = Array.isArray(this._lastGlobalRegisterRows) ? this._lastGlobalRegisterRows : await getActiveSupplierPurchases();
+    if (!rows || rows.length === 0) {
+      UI.showToast('لا توجد فواتير موردين حالية للطباعة', 'warning');
+      return;
+    }
+
+    const storeName = (Auth.settings && Auth.settings.storeName) || 'T-Heavy-Parts';
+    let sumPur = 0;
+    let sumPaid = 0;
+    let sumRet = 0;
+
+    const rowsHtml = rows
+      .map((r, idx) => {
+        const type = r.type || 'invoice';
+        if (type === 'payment') sumPaid += Number(r.paidAmount) || 0;
+        else if (type === 'sale_to_supplier') sumRet += Number(r.totalAmount) || 0;
+        else {
+          sumPur += Number(r.totalAmount) || 0;
+          sumPaid += Number(r.paidAmount) || 0;
+        }
+        const typeLabel = type === 'payment' ? 'سداد دفعة' : type === 'sale_to_supplier' ? 'بيع / مرتجع للمورد' : 'فاتورة شراء';
+        const itemsTxt = (r.items || []).map((it) => `${it.name} (×${it.qty})`).join('، ') || r.notes || '-';
+        return `
+          <tr>
+            <td style="text-align:center;">${idx + 1}</td>
+            <td>${UI.escapeHtml(r.invoiceNumber || '-')}</td>
+            <td>${UI.escapeHtml(typeLabel)}</td>
+            <td style="font-weight:700;">${UI.escapeHtml(r.supplierName)}</td>
+            <td>${UI.escapeHtml(itemsTxt)}</td>
+            <td>${UI.formatDate(r.date)}</td>
+            <td style="font-weight:700;">${type === 'payment' ? '-' : UI.formatCurrency(r.totalAmount)}</td>
+            <td style="font-weight:700;">${UI.formatCurrency(r.paidAmount)}</td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    const html = `
+      <div class="printable-sheet">
+        <div class="statement-header">
+          <div class="statement-title-group">
+            <h2>${UI.escapeHtml(storeName)}</h2>
+            <p>سجل فواتير ومعاملات الموردين النشطة</p>
+          </div>
+          <div class="statement-badge">
+            <div><strong>عدد المعاملات:</strong> ${UI.formatNumber(rows.length)}</div>
+            <div><strong>التاريخ:</strong> ${UI.formatDate(UI.getTodayDate())}</div>
+          </div>
+        </div>
+        <table class="statement-table">
+          <thead>
+            <tr>
+              <th style="width:40px;text-align:center;">#</th>
+              <th>الرقم</th>
+              <th>النوع</th>
+              <th>المورد</th>
+              <th>التفاصيل</th>
+              <th>التاريخ</th>
+              <th>القيمة</th>
+              <th>المدفوع</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+        <div class="statement-total-bar">
+          <div class="total-title">إجمالي الشراء: ${UI.formatCurrency(sumPur)} · المرتجع: ${UI.formatCurrency(sumRet)}</div>
+          <div class="total-num">إجمالي المدفوع: ${UI.formatCurrency(sumPaid)}</div>
+        </div>
+      </div>
+    `;
+    UI.printHtmlDocument('سجل فواتير الموردين', html, `سجل_فواتير_الموردين_${UI.getTodayDate()}`);
+  },
+
+  async archiveGlobalRegister() {
+    const activeRecords = await getActiveSupplierPurchases();
+    if (activeRecords.length === 0) {
+      UI.showToast('لا توجد فواتير موردين حالية لترحيلها إلى الأرشيف', 'warning');
+      return;
+    }
+
+    const confirmed = await UI.confirmAction({
+      title: 'ترحيل سجل فواتير الموردين للأرشيف',
+      message: `هل أنت متأكد من ترحيل جميع فواتير ومعاملات الموردين الحالية (${UI.formatNumber(activeRecords.length)} معاملة) إلى الأرشيف؟ (لن تتأثر أرصدة الموردين أو الخزينة أو المخزون)`,
+      confirmText: 'نعم، ترحيل إلى الأرشيف',
+      cancelText: 'إلغاء',
+      isDanger: false,
+    });
+    if (!confirmed) return;
+
+    const btn = document.getElementById('archiveSupplierRegBtn');
+    try {
+      UI.setButtonLoading(btn, true);
+      const batch = await archiveSuppliersBatch(null);
+      UI.showToast(`تم ترحيل ${UI.formatNumber(batch.recordsCount)} معاملة موردين إلى دفعة الأرشيف #${batch.batchNumber} بنجاح`, 'success');
+      await this.refreshActiveViews();
+    } catch (err) {
+      UI.showToast(err.message || 'تعذر ترحيل سجل الموردين للأرشيف', 'error');
+    } finally {
+      UI.setButtonLoading(btn, false);
+    }
+  },
+
+  async archiveCurrentSupplierLedger() {
+    if (!this.currentSupplierId) return;
+    const activeRecords = await getActiveSupplierPurchases(this.currentSupplierId);
+    if (activeRecords.length === 0) {
+      UI.showToast('لا توجد معاملات حالية لهذا المورد لترحيلها إلى الأرشيف', 'warning');
+      return;
+    }
+
+    const supName = (this._detailReportCache && this._detailReportCache.supplier && this._detailReportCache.supplier.name) || 'هذا المورد';
+    const confirmed = await UI.confirmAction({
+      title: `ترحيل معاملات المورد: ${supName}`,
+      message: `هل أنت متأكد من ترحيل معاملات "${supName}" الحالية (${UI.formatNumber(activeRecords.length)} معاملة) إلى الأرشيف؟ (لن يتأثر صافي الرصيد المستحق للمورد نهائياً)`,
+      confirmText: 'نعم، ترحيل إلى الأرشيف',
+      cancelText: 'إلغاء',
+      isDanger: false,
+    });
+    if (!confirmed) return;
+
+    const btn = document.getElementById('archiveSupLedgerBtn');
+    try {
+      UI.setButtonLoading(btn, true);
+      const batch = await archiveSuppliersBatch(this.currentSupplierId);
+      UI.showToast(`تم ترحيل ${UI.formatNumber(batch.recordsCount)} معاملة إلى دفعة الأرشيف #${batch.batchNumber} دون المساس بالرصيد`, 'success');
+      await this.refreshActiveViews();
+    } catch (err) {
+      UI.showToast(err.message || 'تعذر ترحيل دفتر المورد للأرشيف', 'error');
+    } finally {
+      UI.setButtonLoading(btn, false);
+    }
   },
 };

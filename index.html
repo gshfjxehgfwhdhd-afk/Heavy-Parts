@@ -129,6 +129,10 @@
           <span class="nav-icon">👥</span>
           <span>العملاء وحسابات الشكك</span>
         </a>
+        <a class="nav-item" data-view="archive" id="navArchive">
+          <span class="nav-icon">🗂️</span>
+          <span>الأرشيف</span>
+        </a>
         <a class="nav-item manager-only" data-view="warehouses" id="navWarehouses">
           <span class="nav-icon">🏭</span>
           <span>المخازن والمخزون</span>
@@ -433,12 +437,22 @@
 
           <div class="card">
             <div class="card-header">
-              <div class="card-title"><span>📜</span><span>سجل فواتير المبيعات المباشرة والدفع الجزئي</span></div>
-              <div id="salesHistoryFilterTabs" style="display: flex; gap: 6px; background: #f1f5f9; padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-light); flex-wrap: wrap;">
-                <button type="button" class="filter-chip active" data-filter="active" onclick="Sales.setHistoryFilter('active')">الشاشة الرئيسية</button>
-                <button type="button" class="filter-chip" data-filter="archived" onclick="Sales.setHistoryFilter('archived')">الأرشيف</button>
-                <button type="button" class="filter-chip" data-filter="all" onclick="Sales.setHistoryFilter('all')">الكل</button>
+              <div>
+                <div class="card-title"><span>📜</span><span>سجل فواتير المبيعات (كاش وشكك)</span></div>
+                <div id="salesActiveInvoicesSummary" style="font-size: 0.82rem; color: var(--text-muted); font-weight: 700; margin-top: 3px;">0 فاتورة حالية</div>
               </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="App.navigateTo('archive')">🗂️ صفحة الأرشيف</button>
+                <button type="button" id="archiveCurrentInvoicesBtn" class="btn btn-primary btn-sm" onclick="Sales.archiveAllCurrentInvoices()">📦 ترحيل إلى الأرشيف</button>
+              </div>
+            </div>
+            <div class="register-toolbar">
+              <div id="salesHistoryTypeTabs" class="segmented-tabs">
+                <button type="button" class="filter-chip active" data-type="all" onclick="Sales.setHistoryTypeFilter('all')">الكل</button>
+                <button type="button" class="filter-chip" data-type="cash" onclick="Sales.setHistoryTypeFilter('cash')">💵 كاش ومحافظ</button>
+                <button type="button" class="filter-chip" data-type="shekek" onclick="Sales.setHistoryTypeFilter('shekek')">📒 شكك / آجل</button>
+              </div>
+              <div id="salesHistoryGroupTotals" class="register-summary-strip tabular-num"></div>
             </div>
             <div class="card-body" style="padding: 0;">
               <div class="table-responsive">
@@ -449,7 +463,7 @@
                       <th>رقم الفاتورة</th>
                       <th>العميل</th>
                       <th>المخزن والأصناف</th>
-                      <th>طريقة الدفع / الخزنة</th>
+                      <th>النوع وطريقة الدفع (كاش / شكك)</th>
                       <th>التاريخ</th>
                       <th>الإجمالي</th>
                       <th style="width: 170px;">الإجراء</th>
@@ -605,11 +619,15 @@
 
           <div class="card">
             <div class="card-header">
-              <div class="card-title"><span>🔧</span><span>سجل قطع الغيار والمسحوبات والدفعات</span></div>
+              <div>
+                <div class="card-title"><span>🔧</span><span>سجل قطع الغيار والمسحوبات والدفعات</span></div>
+                <div id="custArchivedNoteStrip" style="display: none; font-size: 0.8rem; color: var(--text-muted); font-weight: 700; margin-top: 3px;"></div>
+              </div>
               <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-                <input type="text" id="customerProductsSearchInput" class="form-control" style="font-size: 0.85rem; padding: 6px 12px; min-width: 210px;" placeholder="🔍 بحث داخل مسحوبات هذا العميل..." oninput="CustomerProducts.handleTableSearch(this.value)">
+                <input type="text" id="customerProductsSearchInput" class="form-control" style="font-size: 0.85rem; padding: 6px 12px; min-width: 200px;" placeholder="🔍 بحث داخل مسحوبات هذا العميل..." oninput="CustomerProducts.handleTableSearch(this.value)">
                 <button class="btn btn-success btn-sm" onclick="CustomerProducts.openAddProductModal()">➕ إضافة صنف</button>
                 <button class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669;" onclick="CustomerProducts.openAddPaymentModal()">💵 سداد دفعة</button>
+                <button type="button" id="archiveCustLedgerBtn" class="btn btn-primary btn-sm" onclick="CustomerProducts.archiveCurrentCustomerLedger()">📦 ترحيل إلى الأرشيف</button>
               </div>
             </div>
             <div class="card-body" style="padding: 0;">
@@ -627,6 +645,125 @@
                   <tbody id="customerProductsTableBody"></tbody>
                   <tfoot id="customerProductsTableFoot"></tfoot>
                 </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             4b. شاشة الأرشيف المنظم ومجموعات الأرشفة (Organized Archive System)
+             ================================================================ -->
+        <section class="view-section" id="view-archive">
+          <div id="archiveBatchesListPanel">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">🗂️ الأرشيف المنظم (دفعات وسجلات الأرشفة)</h2>
+                <p class="section-subtitle">أرشفة منظمة ومقسمة حسب نوع السجل ومرتبة من الأحدث للأقدم — الأرشفة لا تؤثر نهائياً على الخزائن أو الديون أو المخزون أو الأرباح</p>
+              </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-secondary" onclick="App.navigateTo('sales')">🛒 العودة لشاشة البيع</button>
+              </div>
+            </div>
+
+            <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 20px;">
+              <div class="stat-card stat-primary">
+                <div class="stat-card-header"><span class="stat-card-title">إجمالي دفعات الأرشفة</span><span class="stat-card-icon">🗂️</span></div>
+                <div class="stat-card-value tabular-num" id="archiveStatBatchesCount">0 دفعة</div>
+                <div class="stat-card-footer"><span id="archiveStatCategoryHint">جميع الأقسام النشطة</span></div>
+              </div>
+              <div class="stat-card stat-slate">
+                <div class="stat-card-header"><span class="stat-card-title">إجمالي السجلات المؤرشفة</span><span class="stat-card-icon">🧾</span></div>
+                <div class="stat-card-value tabular-num" id="archiveStatInvoicesCount">0 سجل</div>
+                <div class="stat-card-footer"><span>فواتير، موردين، عملاء، خزائن...</span></div>
+              </div>
+              <div class="stat-card stat-emerald">
+                <div class="stat-card-header"><span class="stat-card-title">إجمالي القيمة المالية</span><span class="stat-card-icon">💰</span></div>
+                <div class="stat-card-value tabular-num" id="archiveStatTotalValue" style="color: var(--success);">0 ج.م</div>
+                <div class="stat-card-footer"><span>محسوبة بالكامل في الميزانية والأرصدة</span></div>
+              </div>
+              <div class="stat-card stat-amber">
+                <div class="stat-card-header"><span class="stat-card-title">آخر عملية أرشفة</span><span class="stat-card-icon">🕒</span></div>
+                <div class="stat-card-value tabular-num" id="archiveStatLatestBatch" style="font-size: 1.05rem;">لا توجد دفعات بعد</div>
+                <div class="stat-card-footer"><span>تحديث فوري مع كل دفعة جديدة</span></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title"><span>📁</span><span>تصفح الدفعات حسب القسم</span></div>
+                <input type="text" id="archiveGlobalSearchInput" class="form-control" style="max-width: 300px; padding: 7px 12px; font-size: 0.86rem;" placeholder="🔍 بحث برقم الدفعة أو التاريخ أو الاسم...">
+              </div>
+              <div class="register-toolbar" style="border-bottom: 1px solid var(--border-light);">
+                <div id="archiveCategoryTabs" class="segmented-tabs" style="flex-wrap: wrap;">
+                  <button type="button" class="filter-chip active" data-category="all" onclick="Archive.setCategoryFilter('all')">🗂️ الكل</button>
+                  <button type="button" class="filter-chip" data-category="sales" onclick="Archive.setCategoryFilter('sales')">🛒 فواتير المبيعات</button>
+                  <button type="button" class="filter-chip manager-only" data-category="suppliers" onclick="Archive.setCategoryFilter('suppliers')">📦 فواتير الموردين</button>
+                  <button type="button" class="filter-chip" data-category="customers" onclick="Archive.setCategoryFilter('customers')">👥 سجلات العملاء</button>
+                  <button type="button" class="filter-chip manager-only" data-category="treasuries" onclick="Archive.setCategoryFilter('treasuries')">🏦 حركات الخزائن</button>
+                  <button type="button" class="filter-chip manager-only" data-category="financials" onclick="Archive.setCategoryFilter('financials')">💸 المصروفات والإيرادات</button>
+                  <button type="button" class="filter-chip manager-only" data-category="transfers" onclick="Archive.setCategoryFilter('transfers')">🔄 تحويلات المخازن</button>
+                </div>
+              </div>
+              <div class="card-body">
+                <div id="archiveBatchesContainer" class="archive-batches-grid"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="archiveBatchDetailPanel" style="display: none;">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title" id="archiveDetailBatchTitle">دفعة أرشفة #1</h2>
+                <p class="section-subtitle tabular-num" id="archiveDetailBatchMeta">بتاريخ -</p>
+              </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-secondary" onclick="Archive.backToBatches()">🡸 العودة لقائمة الدفعات</button>
+                <button type="button" id="archiveDetailPrintBatchBtn" class="btn btn-primary" onclick="Archive.printBatchSummary(Archive.selectedBatchId)">🖨️ طباعة كشف الدفعة PDF</button>
+              </div>
+            </div>
+
+            <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 18px;">
+              <div class="stat-card stat-primary" style="padding: 16px;">
+                <div class="stat-card-header" style="margin-bottom: 4px;"><span class="stat-card-title" id="archiveDetailCountLabel">عدد السجلات بالدفعة</span><span class="stat-card-icon">🧾</span></div>
+                <div class="stat-card-value tabular-num" id="archiveDetailBatchCount" style="font-size: 1.55rem;">0</div>
+              </div>
+              <div class="stat-card stat-emerald" style="padding: 16px;">
+                <div class="stat-card-header" style="margin-bottom: 4px;"><span class="stat-card-title" id="archiveDetailTotalLabel">إجمالي قيمة الدفعة</span><span class="stat-card-icon">💰</span></div>
+                <div class="stat-card-value tabular-num" id="archiveDetailBatchTotal" style="font-size: 1.55rem; color: var(--success);">0 ج.م</div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title"><span id="archiveDetailTableIcon">📜</span><span id="archiveDetailTableTitle">السجلات المحفوظة داخل الدفعة</span></div>
+                  <div id="archiveDetailFilteredSummary" style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700; margin-top: 2px;">0 سجل</div>
+                </div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                  <input type="text" id="archiveBatchSearchInput" class="form-control" style="min-width: 240px; padding: 7px 12px; font-size: 0.85rem;" placeholder="🔍 بحث داخل الدفعة...">
+                </div>
+              </div>
+              <div id="archiveBatchFilterBarWrapper" style="padding: 10px 18px; border-bottom: 1px solid var(--border-light); background: var(--bg-subtle, #f8fafc);">
+                <div id="archiveBatchPaymentFilterTabs" style="display: flex; gap: 6px; flex-wrap: wrap;"></div>
+              </div>
+              <div class="card-body" style="padding: 0;">
+                <div class="table-responsive">
+                  <table class="data-table">
+                    <thead id="archiveDetailTableHead">
+                      <tr>
+                        <th style="width: 45px;">#</th>
+                        <th>المرجع</th>
+                        <th>الطرف</th>
+                        <th>التفاصيل</th>
+                        <th>النوع</th>
+                        <th>التاريخ</th>
+                        <th>القيمة</th>
+                        <th style="width: 170px;">الإجراء</th>
+                      </tr>
+                    </thead>
+                    <tbody id="archiveBatchInvoicesBody"></tbody>
+                  </table>
+                </div>
               </div>
             </div>
           </div>
@@ -673,7 +810,14 @@
 
           <div class="card">
             <div class="card-header">
-              <div class="card-title"><span>🔄</span><span>سجل تحويلات البضاعة بين المخازن</span></div>
+              <div>
+                <div class="card-title"><span>🔄</span><span>سجل تحويلات البضاعة بين المخازن</span></div>
+                <div id="transfersActiveCountLabel" style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700; margin-top: 2px;">0 تحويل نشط</div>
+              </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="App.navigateTo('archive')">🗂️ الأرشيف</button>
+                <button type="button" id="archiveTransfersBtn" class="btn btn-primary btn-sm" onclick="Warehouses.archiveTransfersHistory()">📦 ترحيل إلى الأرشيف</button>
+              </div>
             </div>
             <div class="card-body" style="padding: 0;">
               <div class="table-responsive">
@@ -730,6 +874,55 @@
           <div id="supplierAlertsSection" style="margin-bottom: 20px;"></div>
 
           <div class="customers-grid" id="suppliersGrid" style="margin-bottom: 24px;"></div>
+
+          <!-- سجل فواتير الموردين العام (فواتير شراء / بيع ومرتجع للمورد / مدفوعات) -->
+          <div class="card" id="suppliersGlobalRegisterCard">
+            <div class="card-header">
+              <div>
+                <div class="card-title"><span>🧾</span><span>سجل فواتير الموردين (شراء / بيع ومرتجع / مدفوعات)</span></div>
+                <div id="supGlobalRegSummary" style="font-size: 0.82rem; color: var(--text-muted); font-weight: 700; margin-top: 3px;">0 معاملة نشطة</div>
+              </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="Suppliers.printGlobalRegisterPDF()">🖨️ طباعة السجل PDF</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="App.navigateTo('archive')">🗂️ الأرشيف</button>
+                <button type="button" id="archiveSupplierRegBtn" class="btn btn-primary btn-sm" onclick="Suppliers.archiveGlobalRegister()">📦 ترحيل إلى الأرشيف</button>
+              </div>
+            </div>
+            <div class="register-toolbar">
+              <div id="supGlobalRegTypeTabs" class="segmented-tabs">
+                <button type="button" class="filter-chip active" data-type="all" onclick="Suppliers.setGlobalRegisterFilter('all')">الكل</button>
+                <button type="button" class="filter-chip" data-type="invoice" onclick="Suppliers.setGlobalRegisterFilter('invoice')">🧾 شراء</button>
+                <button type="button" class="filter-chip" data-type="sale_to_supplier" onclick="Suppliers.setGlobalRegisterFilter('sale_to_supplier')">📤 بيع للمورد</button>
+                <button type="button" class="filter-chip" data-type="payment" onclick="Suppliers.setGlobalRegisterFilter('payment')">💵 مدفوعات</button>
+              </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                <select id="supGlobalRegSupplierFilter" class="form-control" style="width: auto; min-width: 170px; padding: 6px 10px; font-size: 0.84rem;" onchange="Suppliers.setGlobalRegisterSupplier(this.value)">
+                  <option value="all">كل الموردين</option>
+                </select>
+                <input type="text" id="supGlobalRegSearchInput" class="form-control" style="min-width: 210px; padding: 6px 12px; font-size: 0.84rem;" placeholder="🔍 بحث برقم الفاتورة أو المورد أو الصنف..." oninput="Suppliers.handleGlobalRegisterSearch(this.value)">
+              </div>
+            </div>
+            <div id="supGlobalRegTotalsBar" class="register-summary-strip tabular-num" style="padding: 8px 18px; border-bottom: 1px solid var(--border-light); background: var(--bg-subtle, #f8fafc);"></div>
+            <div class="card-body" style="padding: 0;">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 45px;">#</th>
+                      <th>النوع والرقم</th>
+                      <th>المورد</th>
+                      <th>المخزن والتفاصيل</th>
+                      <th>التاريخ</th>
+                      <th>القيمة</th>
+                      <th>المدفوع / المتبقي</th>
+                      <th style="width: 140px;">الإجراء</th>
+                    </tr>
+                  </thead>
+                  <tbody id="suppliersGlobalRegisterBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- ================================================================
@@ -830,7 +1023,10 @@
 
           <div class="card" id="supTabLedgerPanel">
             <div class="card-header">
-              <div class="card-title"><span>📜</span><span>دفتر معاملات المورد (شراء / بيع ومرتجع / مدفوعات)</span></div>
+              <div>
+                <div class="card-title"><span>📜</span><span>دفتر معاملات المورد (شراء / بيع ومرتجع / مدفوعات)</span></div>
+                <div id="supLedgerArchivedNotice" style="display: none; font-size: 0.8rem; color: var(--text-muted); font-weight: 700; margin-top: 2px;"></div>
+              </div>
               <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
                 <div id="supLedgerFilterChips" style="display: flex; gap: 4px; background: #f1f5f9; padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
                   <button type="button" class="filter-chip active" data-filter="all" onclick="Suppliers.setLedgerFilter('all')">الكل</button>
@@ -838,7 +1034,8 @@
                   <button type="button" class="filter-chip" data-filter="sale_to_supplier" onclick="Suppliers.setLedgerFilter('sale_to_supplier')">بيع للمورد</button>
                   <button type="button" class="filter-chip" data-filter="payment" onclick="Suppliers.setLedgerFilter('payment')">مدفوعات</button>
                 </div>
-                <input type="text" id="supLedgerSearchInput" class="form-control" style="font-size: 0.85rem; padding: 6px 12px; min-width: 210px;" placeholder="🔍 بحث برقم الفاتورة أو الصنف..." oninput="Suppliers.handleLedgerSearch(this.value)">
+                <input type="text" id="supLedgerSearchInput" class="form-control" style="font-size: 0.85rem; padding: 6px 12px; min-width: 190px;" placeholder="🔍 بحث برقم الفاتورة أو الصنف..." oninput="Suppliers.handleLedgerSearch(this.value)">
+                <button type="button" id="archiveSupLedgerBtn" class="btn btn-primary btn-sm" onclick="Suppliers.archiveCurrentSupplierLedger()">📦 ترحيل إلى الأرشيف</button>
               </div>
             </div>
             <div class="card-body" style="padding: 0;">
@@ -952,7 +1149,14 @@
           <!-- جدول سجل حركات الخزائن التفصيلي -->
           <div class="card">
             <div class="card-header">
-              <div class="card-title"><span>📜</span><span>سجل حركات الخزائن وكشف الحساب التفصيلي</span></div>
+              <div>
+                <div class="card-title"><span>📜</span><span>سجل حركات الخزائن وكشف الحساب التفصيلي</span></div>
+                <div id="treasuryActiveCountHint" style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700; margin-top: 2px;">0 حركة نشطة</div>
+              </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="App.navigateTo('archive')">🗂️ الأرشيف</button>
+                <button type="button" id="archiveTreasuriesBtn" class="btn btn-primary btn-sm" onclick="Treasuries.archiveVisibleTransactions()">📦 ترحيل إلى الأرشيف</button>
+              </div>
             </div>
             <div class="card-body" style="padding: 0;">
               <div class="table-responsive">
@@ -1160,6 +1364,10 @@
               <div id="budgetExpensesBreakdownStrip" style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border-medium); font-size: 0.85rem; line-height: 1.8;"></div>
             </div>
 
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 18px; border-top: 1px solid var(--border-light); background: var(--bg-subtle, #f8fafc);">
+              <span id="budgetExpensesActiveHint" style="font-size: 0.82rem; font-weight: 700; color: var(--text-muted);">سجل المصروفات اليومية النشطة</span>
+              <button type="button" id="archiveBudgetExpensesBtn" class="btn btn-primary btn-sm" onclick="Budget.archiveExpensesRegister()">📦 ترحيل المصروفات للأرشيف</button>
+            </div>
             <div class="card-body" style="padding: 0; border-top: 1px solid var(--border-light);">
               <div class="table-responsive">
                 <table class="data-table">
@@ -1302,10 +1510,14 @@
           <!-- سجل المصروفات اليومية والإيرادات الأخرى -->
           <div class="card">
             <div class="card-header">
-              <div class="card-title"><span>📑</span><span>سجل المصروفات اليومية والإيرادات الأخرى</span></div>
-              <div style="display: flex; gap: 8px;">
+              <div>
+                <div class="card-title"><span>📑</span><span>سجل المصروفات اليومية والإيرادات الأخرى</span></div>
+                <div id="reportEntriesActiveHint" style="font-size: 0.8rem; color: var(--text-muted); font-weight: 700; margin-top: 2px;">القيود النشطة في الشاشة</div>
+              </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                 <button class="btn btn-secondary btn-sm" onclick="Reports.openFinancialModal('expense')">➖ إضافة مصروف</button>
                 <button class="btn btn-success btn-sm" onclick="Reports.openFinancialModal('revenue')">➕ إضافة إيراد</button>
+                <button type="button" id="archiveReportEntriesBtn" class="btn btn-primary btn-sm" onclick="Reports.archiveFinancialEntriesRegister()">📦 ترحيل إلى الأرشيف</button>
               </div>
             </div>
             <div class="card-body" style="padding: 0;">
@@ -2293,6 +2505,23 @@
     </div>
   </div>
 
+  <!-- 11d. مودال عرض تفاصيل الفاتورة (نشطة أو مؤرشفة) -->
+  <div class="modal-backdrop" id="archivedInvoiceDetailModal">
+    <div class="modal-dialog modal-lg" style="max-width: 720px;">
+      <div class="modal-header">
+        <h3 class="modal-title"><span>🧾</span><span>تفاصيل الفاتورة</span></h3>
+        <button class="modal-close-btn" onclick="UI.closeModal('archivedInvoiceDetailModal')">✕</button>
+      </div>
+      <div class="modal-body" id="archivedInvoiceDetailBody"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="UI.closeModal('archivedInvoiceDetailModal')">إغلاق</button>
+        <button type="button" id="modalArchiveDownloadBtn" class="btn btn-secondary">📥 حفظ ملف</button>
+        <button type="button" id="modalArchiveWhatsAppBtn" class="btn btn-success">💬 واتساب</button>
+        <button type="button" id="modalArchivePrintBtn" class="btn btn-primary">🖨️ طباعة / PDF</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 12. مودال التأكيد الموحد -->
   <div class="modal-backdrop" id="confirmModal">
     <div class="modal-dialog" style="max-width: 460px;">
@@ -2341,6 +2570,7 @@
   <script src="/js/reports.js"></script>
   <script src="/js/treasuries.js"></script>
   <script src="/js/budget.js"></script>
+  <script src="/js/archive.js"></script>
   <script src="/js/backup.js"></script>
   <script src="/js/app.js"></script>
 

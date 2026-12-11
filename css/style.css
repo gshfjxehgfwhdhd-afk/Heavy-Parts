@@ -2490,5 +2490,361 @@ html[data-theme="dark"] .budget-integrity-line {
   color: #94a3b8;
 }
 
+/* ==========================================================================
+   Invoices Archive System (نظام أرشفة الفواتير ومجموعات الأرشفة)
+   ========================================================================== */
+
+.archive-batches-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 16px;
+}
+
+.archive-batch-card {
+  background: #ffffff;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  cursor: pointer;
+  transition: transform var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.archive-batch-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--primary);
+  box-shadow: var(--shadow-md);
+}
+
+.archive-batch-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.archive-batch-title {
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: var(--text-primary);
+}
+
+.archive-batch-meta {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.archive-batch-count {
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  background: #eff6ff;
+  color: var(--primary);
+  border: 1px solid #bfdbfe;
+  white-space: nowrap;
+}
+
+.archive-batch-total-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+}
+
+.archive-batch-total-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.archive-batch-total-val {
+  font-size: 1.2rem;
+  font-weight: 900;
+  color: var(--success);
+}
+
+.archive-batch-breakdown {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.archive-batch-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-light);
+}
+
+.archive-batch-actions .btn {
+  flex: 1 1 auto;
+}
+
+.archive-inv-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--primary);
+  font-weight: 800;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.archive-inv-detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.archive-inv-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  margin-bottom: 14px;
+  font-size: 0.88rem;
+}
+
+.archive-inv-meta-grid .meta-k {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.archive-inv-meta-grid .meta-v {
+  color: var(--text-primary);
+  font-weight: 800;
+}
+
+html[data-theme="dark"] .archive-batch-card {
+  background: #1e293b;
+  border-color: var(--border-light);
+}
+
+html[data-theme="dark"] .archive-batch-card:hover {
+  border-color: #3b82f6;
+}
+
+html[data-theme="dark"] .archive-batch-count {
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+  border-color: rgba(59, 130, 246, 0.35);
+}
+
+html[data-theme="dark"] .archive-batch-total-row,
+html[data-theme="dark"] .archive-inv-meta-grid {
+  background: #0f172a;
+  border-color: var(--border-light);
+}
+
+html[data-theme="dark"] #archiveBatchPaymentFilterTabs {
+  background: #0f172a !important;
+}
+
+/* ==========================================================================
+   Organized Registers & Multi-Category Archive Styles
+   ========================================================================== */
+
+.badge-primary {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.badge-info {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.register-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border-light);
+  background: #f8fafc;
+}
+
+.segmented-tabs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  background: #f1f5f9;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+}
+
+.register-summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.strip-sep {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.archive-batch-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.archive-cat-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  border: 1px solid transparent;
+}
+
+.archive-batch-card.cat-sales {
+  border-top: 3px solid #2563eb;
+}
+.archive-cat-tag.cat-sales {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: #bfdbfe;
+}
+
+.archive-batch-card.cat-suppliers {
+  border-top: 3px solid #d97706;
+}
+.archive-cat-tag.cat-suppliers {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #fde68a;
+}
+
+.archive-batch-card.cat-customers {
+  border-top: 3px solid #7c3aed;
+}
+.archive-cat-tag.cat-customers {
+  background: #f5f3ff;
+  color: #6d28d9;
+  border-color: #ddd6fe;
+}
+
+.archive-batch-card.cat-treasuries {
+  border-top: 3px solid #059669;
+}
+.archive-cat-tag.cat-treasuries {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+
+.archive-batch-card.cat-financials {
+  border-top: 3px solid #dc2626;
+}
+.archive-cat-tag.cat-financials {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
+.archive-batch-card.cat-transfers {
+  border-top: 3px solid #0891b2;
+}
+.archive-cat-tag.cat-transfers {
+  background: #ecfeff;
+  color: #0e7490;
+  border-color: #a5f3fc;
+}
+
+/* Dark Theme Support */
+html[data-theme="dark"] .badge-primary {
+  background: rgba(37, 99, 235, 0.2);
+  color: #93c5fd;
+}
+
+html[data-theme="dark"] .badge-info {
+  background: rgba(14, 165, 233, 0.18);
+  color: #7dd3fc;
+}
+
+html[data-theme="dark"] .register-toolbar,
+html[data-theme="dark"] #supGlobalRegTotalsBar,
+html[data-theme="dark"] #archiveBatchFilterBarWrapper {
+  background: #0f172a !important;
+  border-color: var(--border-light);
+}
+
+html[data-theme="dark"] .segmented-tabs {
+  background: #0b1120;
+  border-color: var(--border-light);
+}
+
+html[data-theme="dark"] .archive-cat-tag.cat-sales {
+  background: rgba(37, 99, 235, 0.18);
+  color: #93c5fd;
+  border-color: rgba(59, 130, 246, 0.35);
+}
+
+html[data-theme="dark"] .archive-cat-tag.cat-suppliers {
+  background: rgba(217, 119, 6, 0.18);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+html[data-theme="dark"] .archive-cat-tag.cat-customers {
+  background: rgba(124, 58, 237, 0.18);
+  color: #c4b5fd;
+  border-color: rgba(139, 92, 246, 0.35);
+}
+
+html[data-theme="dark"] .archive-cat-tag.cat-treasuries {
+  background: rgba(5, 150, 105, 0.18);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+html[data-theme="dark"] .archive-cat-tag.cat-financials {
+  background: rgba(220, 38, 38, 0.18);
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+html[data-theme="dark"] .archive-cat-tag.cat-transfers {
+  background: rgba(8, 145, 178, 0.18);
+  color: #67e8f9;
+  border-color: rgba(6, 182, 212, 0.35);
+}
+
+
+
 
 

@@ -205,18 +205,33 @@ const Reports = {
 
   renderFinancialEntriesTable(entries) {
     const tbody = document.getElementById('financialEntriesBody');
+    const hintEl = document.getElementById('reportEntriesActiveHint');
+    const archBtn = document.getElementById('archiveReportEntriesBtn');
     if (!tbody) return;
 
-    const filtered =
+    const allInPeriod =
       this.selectedMonth && this.selectedMonth !== 'all'
         ? entries.filter((e) => (e.date || '').startsWith(this.selectedMonth))
         : entries;
 
+    const filtered = allInPeriod.filter((e) => !e.isArchived);
+    const archivedInPeriod = allInPeriod.length - filtered.length;
+    const hasAnyActive = entries.some((e) => !e.isArchived);
+
+    if (hintEl) {
+      hintEl.textContent = archivedInPeriod > 0
+        ? `${UI.formatNumber(filtered.length)} قيد نشط · (${UI.formatNumber(archivedInPeriod)} قيد مؤرشف محسوب في الأرباح)`
+        : `${UI.formatNumber(filtered.length)} قيد نشط في الفترة`;
+    }
+    if (archBtn) archBtn.disabled = !hasAnyActive;
+
     if (filtered.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="6" style="text-align: center; padding: 24px; color: var(--text-muted);">
-            لا توجد مصروفات يومية أو إيرادات أخرى مسجلة في هذه الفترة.
+          <td colspan="7" style="text-align: center; padding: 24px; color: var(--text-muted);">
+            ${archivedInPeriod > 0
+              ? 'تم ترحيل قيود هذه الفترة إلى الأرشيف (محسوبة بالكامل ضمن حساب الأرباح أعلاه).'
+              : 'لا توجد مصروفات يومية أو إيرادات أخرى مسجلة في هذه الفترة.'}
           </td>
         </tr>
       `;
@@ -305,6 +320,38 @@ const Reports = {
     if (typeof Dashboard !== 'undefined') await Dashboard.render();
     if (typeof Treasuries !== 'undefined') await Treasuries.render();
     if (typeof Budget !== 'undefined') await Budget.render();
+  },
+
+  async archiveFinancialEntriesRegister() {
+    const allEntries = await getAllFinancialEntries();
+    const activeEntries = allEntries.filter((e) => !e.isArchived);
+    if (activeEntries.length === 0) {
+      UI.showToast('لا توجد مصروفات أو إيرادات حالية لترحيلها إلى الأرشيف', 'warning');
+      return;
+    }
+
+    const confirmed = await UI.confirmAction({
+      title: 'ترحيل سجل المصروفات والإيرادات للأرشيف',
+      message: `هل أنت متأكد من ترحيل جميع المصروفات والإيرادات الحالية (${UI.formatNumber(activeEntries.length)} قيد) إلى الأرشيف؟ (لن تتأثر الأرباح أو أرصدة الخزائن نهائياً)`,
+      confirmText: 'نعم، ترحيل إلى الأرشيف',
+      cancelText: 'إلغاء',
+      isDanger: false,
+    });
+    if (!confirmed) return;
+
+    const btn = document.getElementById('archiveReportEntriesBtn');
+    try {
+      UI.setButtonLoading(btn, true);
+      const batch = await archiveFinancialEntriesBatch('all');
+      UI.showToast(`تم ترحيل ${UI.formatNumber(batch.recordsCount)} قيد إلى دفعة الأرشيف #${batch.batchNumber} دون التأثير على الأرباح`, 'success');
+      await this.render();
+      if (typeof Budget !== 'undefined') await Budget.render();
+      if (typeof Archive !== 'undefined') await Archive.render();
+    } catch (err) {
+      UI.showToast(err.message || 'تعذر ترحيل السجل للأرشيف', 'error');
+    } finally {
+      UI.setButtonLoading(btn, false);
+    }
   },
 
   async exportReportPDF() {

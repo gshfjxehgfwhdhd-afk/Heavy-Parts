@@ -267,10 +267,23 @@ const Budget = {
   renderExpensesSection(report) {
     const tbody = document.getElementById('budgetExpensesTableBody');
     const summaryEl = document.getElementById('budgetExpensesBreakdownStrip');
+    const hintEl = document.getElementById('budgetExpensesActiveHint');
+    const archBtn = document.getElementById('archiveBudgetExpensesBtn');
     if (!tbody) return;
 
-    const rows = report.expenseRows || [];
+    const allRows = report.expenseRows || [];
+    const rows = allRows.filter((e) => !e.isArchived);
+    const archivedCount = allRows.length - rows.length;
     const byCat = report.expenseByCategory || {};
+
+    if (hintEl) {
+      hintEl.textContent = archivedCount > 0
+        ? `المصروفات النشطة: ${UI.formatNumber(rows.length)} · (${UI.formatNumber(archivedCount)} مصروف في الأرشيف محسوب ضمن صافي الربح)`
+        : `سجل المصروفات اليومية النشطة (${UI.formatNumber(rows.length)})`;
+    }
+    if (archBtn) {
+      archBtn.disabled = rows.length === 0;
+    }
 
     if (summaryEl) {
       const catEntries = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
@@ -290,7 +303,9 @@ const Budget = {
       tbody.innerHTML = `
         <tr>
           <td colspan="7" style="text-align: center; padding: 24px; color: var(--text-muted);">
-            لا توجد مصروفات مسجلة خلال هذه الفترة. استخدم النموذج أعلاه لتسجيل الإيجار أو الكهرباء أو الرواتب وخصمها من الخزنة مباشرة.
+            ${archivedCount > 0
+              ? 'تم ترحيل مصروفات هذه الفترة إلى الأرشيف (محسوبة بالكامل ضمن صافي الربح أعلاه).'
+              : 'لا توجد مصروفات مسجلة خلال هذه الفترة. استخدم النموذج أعلاه لتسجيل الإيجار أو الكهرباء أو الرواتب وخصمها من الخزنة مباشرة.'}
           </td>
         </tr>
       `;
@@ -464,6 +479,38 @@ const Budget = {
     if (typeof Dashboard !== 'undefined') await Dashboard.render();
     if (typeof Treasuries !== 'undefined') await Treasuries.render();
     if (typeof Reports !== 'undefined') await Reports.render();
+  },
+
+  async archiveExpensesRegister() {
+    const allEntries = await getAllFinancialEntries();
+    const activeExpenses = allEntries.filter((f) => !f.isArchived && f.entryType !== 'revenue');
+    if (activeExpenses.length === 0) {
+      UI.showToast('لا توجد مصروفات حالية لترحيلها إلى الأرشيف', 'warning');
+      return;
+    }
+
+    const confirmed = await UI.confirmAction({
+      title: 'ترحيل المصروفات اليومية للأرشيف',
+      message: `هل أنت متأكد من ترحيل جميع المصروفات النشطة (${UI.formatNumber(activeExpenses.length)} مصروف) إلى الأرشيف؟ (لن تتأثر الخزائن أو حسابات صافي الربح نهائياً)`,
+      confirmText: 'نعم، ترحيل إلى الأرشيف',
+      cancelText: 'إلغاء',
+      isDanger: false,
+    });
+    if (!confirmed) return;
+
+    const btn = document.getElementById('archiveBudgetExpensesBtn');
+    try {
+      UI.setButtonLoading(btn, true);
+      const batch = await archiveFinancialEntriesBatch('expense');
+      UI.showToast(`تم ترحيل ${UI.formatNumber(batch.recordsCount)} مصروف إلى دفعة الأرشيف #${batch.batchNumber} دون تغيير صافي الربح`, 'success');
+      await this.render();
+      if (typeof Reports !== 'undefined') await Reports.render();
+      if (typeof Archive !== 'undefined') await Archive.render();
+    } catch (err) {
+      UI.showToast(err.message || 'تعذر ترحيل المصروفات للأرشيف', 'error');
+    } finally {
+      UI.setButtonLoading(btn, false);
+    }
   },
 
   async downloadBudgetReportHtml() {

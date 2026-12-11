@@ -7,7 +7,7 @@
 
 const Sales = {
   saleMode: 'cash', // 'cash' | 'vodafone_cash' | 'instapay' | 'shekek' | 'partial'
-  historyFilter: 'active', // 'active' | 'archived' | 'all'
+  historyTypeFilter: 'all', // 'all' | 'cash' | 'shekek'
   draftItems: [],
   inventoryCache: [],
   warehousesCache: [],
@@ -251,6 +251,7 @@ const Sales = {
         return;
       }
 
+      const cust = this.customersCache.find((c) => String(c.id) === String(customerId));
       this._isSaving = true;
       UI.setButtonLoading(submitBtn, true);
       try {
@@ -264,14 +265,29 @@ const Sales = {
 
         await addProduct({
           customerId,
+          customerName: cust ? cust.name : '',
+          invoiceNumber: `SHK-${Date.now().toString().slice(-6)}`,
           name: combinedName,
           price: invoiceTotal,
           qty: 1,
           unitPrice: invoiceTotal,
           costPrice: totalShekekCost,
           costTotal: totalShekekCost,
+          items: validItems.map((it) => ({
+            inventoryId: it.inventoryId || null,
+            name: it.name.trim(),
+            qty: Number(it.qty) || 1,
+            unitPrice: Number(it.unitPrice) || 0,
+            costPrice: Number(it.costPrice) || 0,
+            costTotal: Math.round((Number(it.qty) || 1) * (Number(it.costPrice) || 0) * 100) / 100,
+          })),
           inventoryId: null,
           warehouseId: warehouseId || null,
+          warehouseName: wh ? wh.name : '',
+          notes: (notes || '').trim(),
+          posInvoice: true,
+          isArchived: false,
+          archiveBatchId: null,
           date,
         });
 
@@ -372,27 +388,53 @@ const Sales = {
     }
   },
 
-  setHistoryFilter(filter) {
-    this.historyFilter = filter || 'active';
-    this.renderCashSalesHistory();
-  },
+  async archiveAllCurrentInvoices() {
+    const activeInvoices = await getActivePosInvoices();
+    if (activeInvoices.length === 0) {
+      UI.showToast('لا توجد فواتير حالية في الشاشة لترحيلها إلى الأرشيف', 'warning');
+      return;
+    }
 
-  async toggleArchiveSale(id, shouldArchive) {
-    await setCashSaleArchived(id, shouldArchive);
-    UI.showToast(
-      shouldArchive
-        ? 'تم نقل الفاتورة إلى الأرشيف (تظل محسوبة في الأرباح والميزانية)'
-        : 'تمت استعادة الفاتورة للشاشة الرئيسية',
-      'success'
-    );
-    await this.renderCashSalesHistory();
-    if (typeof Budget !== 'undefined' && Auth.isManager()) {
-      await Budget.render();
+    const confirmed = await UI.confirmAction({
+      title: 'ترحيل الفواتير إلى الأرشيف',
+      message: 'هل أنت متأكد من ترحيل جميع الفواتير الحالية إلى الأرشيف؟ (لن تتأثر الحسابات المالية أو الخزينة)',
+      confirmText: 'نعم، ترحيل إلى الأرشيف',
+      cancelText: 'إلغاء',
+      isDanger: false,
+    });
+
+    if (!confirmed) return;
+
+    const btn = document.getElementById('archiveCurrentInvoicesBtn');
+    try {
+      UI.setButtonLoading(btn, true);
+      const batch = await archiveCurrentInvoicesBatch();
+      UI.showToast(
+        `تم ترحيل ${UI.formatNumber(batch.invoicesCount)} فاتورة إلى ${batch.label} بنجاح دون المساس بأي حسابات مالية`,
+        'success'
+      );
+
+      await this.renderCashSalesHistory();
+      if (typeof Archive !== 'undefined') await Archive.render();
+      if (typeof Budget !== 'undefined' && Auth.isManager()) await Budget.render();
+    } catch (err) {
+      console.error('Error archiving invoices batch:', err);
+      UI.showToast(err.message || 'حدث خطأ أثناء ترحيل الفواتير إلى الأرشيف', 'error');
+    } finally {
+      UI.setButtonLoading(btn, false);
     }
   },
 
   getSalePaymentDisplay(s) {
     const method = s.paymentMethod || 'cash';
+    if (method === 'shekek') {
+      return {
+        badgeHtml: `<span class="treasury-pill treasury-pill-shekek">📒 آجل / شكك</span>`,
+        labelText: 'آجل / شكك (حساب عميل)',
+        fullTotal: Number(s.invoiceTotal) || Number(s.shekekAmount) || 0,
+      };
+    }
+
     const tMeta = getTreasuryAccountMeta(s.treasuryId || method);
     if (method === 'partial') {
       const paid = Number(s.paidAmount) || 0;
@@ -404,6 +446,7 @@ const Sales = {
         fullTotal: Number(s.invoiceTotal) || (paid + shekek),
       };
     }
+
     return {
       badgeHtml: `<span class="treasury-pill treasury-pill-${tMeta.id}">${tMeta.icon} ${UI.escapeHtml(tMeta.shortName)}</span>`,
       labelText: tMeta.name,
@@ -411,34 +454,97 @@ const Sales = {
     };
   },
 
+  setHistoryTypeFilter(type) {
+    this.historyTypeFilter = ['all', 'cash', 'shekek'].includes(type) ? type : 'all';
+    document.querySelectorAll('#salesHistoryTypeTabs .filter-chip').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.type === this.historyTypeFilter);
+    });
+    this.renderCashSalesHistory();
+  },
+
   async renderCashSalesHistory() {
     const tbody = document.getElementById('cashSalesHistoryBody');
+    const summaryEl = document.getElementById('salesActiveInvoicesSummary');
+    const groupTotalsEl = document.getElementById('salesHistoryGroupTotals');
+    const archiveBtn = document.getElementById('archiveCurrentInvoicesBtn');
     if (!tbody) return;
 
-    const allSales = await getAllCashSales();
-    const activeList = allSales.filter((s) => !s.isArchived);
-    const archivedList = allSales.filter((s) => Boolean(s.isArchived));
+    const activeInvoices = await getActivePosInvoices();
 
-    document.querySelectorAll('#salesHistoryFilterTabs .filter-chip').forEach((btn) => {
-      const f = btn.dataset.filter;
-      btn.classList.toggle('active', f === this.historyFilter);
-      if (f === 'active') btn.textContent = `الشاشة الرئيسية (${UI.formatNumber(activeList.length)})`;
-      else if (f === 'archived') btn.textContent = `الأرشيف (${UI.formatNumber(archivedList.length)})`;
-      else if (f === 'all') btn.textContent = `الكل (${UI.formatNumber(allSales.length)})`;
+    let totalSum = 0;
+    let cashTotalCollected = 0;
+    let shekekTotalAmount = 0;
+    let cashInvoicesCount = 0;
+    let shekekInvoicesCount = 0;
+
+    for (const inv of activeInvoices) {
+      const full = Number(inv.invoiceTotal) || 0;
+      const paid = Number(inv.paidAmount) || 0;
+      const shek = Number(inv.shekekAmount) || 0;
+      totalSum += full;
+      if (inv.paymentMethod !== 'shekek') {
+        cashInvoicesCount += 1;
+        cashTotalCollected += paid;
+      }
+      if (inv.paymentMethod === 'shekek' || inv.paymentMethod === 'partial') {
+        shekekInvoicesCount += 1;
+        shekekTotalAmount += inv.paymentMethod === 'shekek' ? full : shek;
+      }
+    }
+
+    // تحديث أزرار الفلتر بالأعداد المباشرة
+    document.querySelectorAll('#salesHistoryTypeTabs .filter-chip').forEach((btn) => {
+      const t = btn.dataset.type;
+      btn.classList.toggle('active', t === this.historyTypeFilter);
+      if (t === 'all') btn.textContent = `الكل (${UI.formatNumber(activeInvoices.length)})`;
+      else if (t === 'cash') btn.textContent = `💵 كاش ومحافظ (${UI.formatNumber(cashInvoicesCount)})`;
+      else if (t === 'shekek') btn.textContent = `📒 شكك / آجل (${UI.formatNumber(shekekInvoicesCount)})`;
     });
 
-    const sales =
-      this.historyFilter === 'archived'
-        ? archivedList
-        : this.historyFilter === 'all'
-          ? allSales
-          : activeList;
+    if (groupTotalsEl) {
+      groupTotalsEl.innerHTML = activeInvoices.length > 0
+        ? `
+          <span style="color: var(--success);">💵 كاش ومحافظ: <strong>${UI.formatCurrency(cashTotalCollected)}</strong></span>
+          <span class="strip-sep">|</span>
+          <span style="color: var(--danger);">📒 شكك / آجل: <strong>${UI.formatCurrency(shekekTotalAmount)}</strong></span>
+        `
+        : '<span style="color: var(--text-muted);">لا توجد فواتير نشطة</span>';
+    }
 
-    if (sales.length === 0) {
+    const filteredInvoices = activeInvoices.filter((inv) => {
+      if (this.historyTypeFilter === 'cash') return inv.paymentMethod !== 'shekek';
+      if (this.historyTypeFilter === 'shekek') return inv.paymentMethod === 'shekek' || inv.paymentMethod === 'partial';
+      return true;
+    });
+
+    if (summaryEl) {
+      summaryEl.textContent =
+        activeInvoices.length > 0
+          ? `${UI.formatNumber(activeInvoices.length)} فاتورة حالية · الإجمالي: ${UI.formatCurrency(totalSum)}`
+          : 'لا توجد فواتير حالية · الشاشة فارغة وجاهزة لاستقبال فواتير جديدة';
+    }
+
+    if (archiveBtn) {
+      archiveBtn.disabled = activeInvoices.length === 0;
+    }
+
+    if (filteredInvoices.length === 0) {
+      const isFilteredEmpty = activeInvoices.length > 0;
       tbody.innerHTML = `
         <tr>
-          <td colspan="8" style="text-align: center; padding: 26px; color: var(--text-muted);">
-            ${this.historyFilter === 'archived' ? 'لا توجد فواتير مؤرشفة حالياً.' : 'لا توجد فواتير مبيعات مباشرة مسجلة بعد.'}
+          <td colspan="8" style="text-align: center; padding: 34px 16px; color: var(--text-muted);">
+            <div style="font-size: 1.5rem; margin-bottom: 6px;">🧾</div>
+            <div style="font-weight: 800; color: var(--text-primary); margin-bottom: 4px;">
+              ${isFilteredEmpty ? 'لا توجد فواتير ضمن هذا التصنيف حالياً' : 'الشاشة فارغة وجاهزة لاستقبال فواتير جديدة'}
+            </div>
+            <div style="font-size: 0.84rem; margin-bottom: 12px;">
+              ${isFilteredEmpty ? 'اضغط على تبويب "الكل" لعرض جميع الفواتير النشطة.' : 'الفواتير السابقة تم حفظها بأمان داخل صفحة الأرشيف دون المساس بالخزينة أو الديون أو الأرباح.'}
+            </div>
+            ${
+              isFilteredEmpty
+                ? `<button type="button" class="btn btn-secondary btn-sm" onclick="Sales.setHistoryTypeFilter('all')">عرض كل الفواتير</button>`
+                : `<button type="button" class="btn btn-secondary btn-sm" onclick="App.navigateTo('archive')">🗂️ استعراض الأرشيف</button>`
+            }
           </td>
         </tr>
       `;
@@ -446,30 +552,37 @@ const Sales = {
     }
 
     const isMgr = Auth.isManager();
-    tbody.innerHTML = sales
-      .slice(0, 60)
+    tbody.innerHTML = filteredInvoices
       .map((s, idx) => {
         const payInfo = this.getSalePaymentDisplay(s);
+        const storeArg = `'${s.store}'`;
+        const amountColor = s.paymentMethod === 'shekek' ? 'var(--danger)' : 'var(--success)';
+        const groupLabel =
+          s.paymentMethod === 'shekek'
+            ? '<span style="font-size:0.74rem;font-weight:800;color:var(--danger);display:block;margin-bottom:2px;">آجل / شكك</span>'
+            : s.paymentMethod === 'partial'
+              ? '<span style="font-size:0.74rem;font-weight:800;color:#b45309;display:block;margin-bottom:2px;">كاش + شكك</span>'
+              : '<span style="font-size:0.74rem;font-weight:800;color:var(--success);display:block;margin-bottom:2px;">فوري (كاش/تحويل)</span>';
+
         return `
         <tr>
           <td class="tabular-num">${idx + 1}</td>
           <td class="tabular-num" style="font-weight: 700;">
             ${UI.escapeHtml(s.invoiceNumber)}
-            ${s.isArchived ? '<div style="font-size: 0.72rem; color: var(--text-muted);">📦 مؤرشف</div>' : ''}
           </td>
           <td style="font-weight: 700;">${UI.escapeHtml(s.customerName)}</td>
           <td>${UI.escapeHtml(s.warehouseName || '-')} (${(s.items || []).length} صنف)</td>
-          <td>${payInfo.badgeHtml}</td>
+          <td>${groupLabel}${payInfo.badgeHtml}</td>
           <td class="tabular-num">${UI.formatDate(s.date)}</td>
-          <td class="table-amount" style="color: var(--success);">${UI.formatCurrency(payInfo.fullTotal)}</td>
+          <td class="table-amount" style="color: ${amountColor};">${UI.formatCurrency(payInfo.fullTotal)}</td>
           <td>
             <div class="table-actions">
-              <button class="btn btn-secondary btn-sm" onclick="Sales.printCashSale(${s.id})" title="طباعة / PDF">🖨️ PDF</button>
-              <button class="btn btn-secondary btn-sm" onclick="Sales.shareCashSaleWhatsApp(${s.id})" title="واتساب">💬</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="Archive.openInvoiceDetails(${storeArg}, ${s.id})" title="عرض التفاصيل">👁️</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="Sales.printPosInvoice(${storeArg}, ${s.id})" title="طباعة / PDF">🖨️ PDF</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="Sales.sharePosInvoiceWhatsApp(${storeArg}, ${s.id})" title="واتساب">💬</button>
               ${
                 isMgr
-                  ? `<button class="btn btn-secondary btn-sm" onclick="Sales.toggleArchiveSale(${s.id}, ${!s.isArchived})" title="${s.isArchived ? 'استعادة للشاشة الرئيسية' : 'نقل للأرشيف'}">${s.isArchived ? '↩️' : '📦'}</button>
-                     <button class="btn btn-danger btn-sm" onclick="Sales.deleteCashSalePrompt(${s.id})">🗑️</button>`
+                  ? `<button type="button" class="btn btn-danger btn-sm" onclick="Sales.deletePosInvoicePrompt(${storeArg}, ${s.id})" title="حذف الفاتورة">🗑️</button>`
                   : ''
               }
             </div>
@@ -478,6 +591,44 @@ const Sales = {
       `;
       })
       .join('');
+  },
+
+  async printPosInvoice(storeName, id) {
+    if (typeof Archive !== 'undefined' && Archive.printInvoice) {
+      await Archive.printInvoice(storeName, id);
+      return;
+    }
+    await this.printCashSale(id);
+  },
+
+  async sharePosInvoiceWhatsApp(storeName, id) {
+    if (typeof Archive !== 'undefined' && Archive.shareInvoiceWhatsApp) {
+      await Archive.shareInvoiceWhatsApp(storeName, id);
+      return;
+    }
+    await this.shareCashSaleWhatsApp(id);
+  },
+
+  async deletePosInvoicePrompt(storeName, id) {
+    if (storeName === 'products') {
+      const confirmed = await UI.confirmAction({
+        title: 'حذف فاتورة الشكك',
+        message: 'هل أنت متأكد من حذف فاتورة الشكك هذه؟ سيتم حذف قيمتها من حساب مديونية العميل.',
+        confirmText: 'حذف الفاتورة',
+        isDanger: true,
+      });
+      if (!confirmed) return;
+
+      await deleteProduct(id);
+      UI.showToast('تم حذف فاتورة الشكك وتحديث حساب العميل', 'success');
+      await this.renderCashSalesHistory();
+      await Dashboard.render();
+      if (typeof Customers !== 'undefined') await Customers.render();
+      if (typeof Budget !== 'undefined' && Auth.isManager()) await Budget.render();
+      return;
+    }
+
+    await this.deleteCashSalePrompt(id);
   },
 
   async printCashSale(id) {

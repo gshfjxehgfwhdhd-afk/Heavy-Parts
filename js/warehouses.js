@@ -642,6 +642,8 @@ const Warehouses = {
 
   async renderTransferHistory() {
     const tbody = document.getElementById('transfersHistoryBody');
+    const countHint = document.getElementById('transfersActiveCountLabel');
+    const archBtn = document.getElementById('archiveTransfersBtn');
     if (!tbody) return;
 
     const [transfers, warehouses] = await Promise.all([
@@ -649,24 +651,38 @@ const Warehouses = {
       getAllWarehouses(),
     ]);
 
+    const activeTransfers = transfers.filter((tr) => !tr.isArchived);
+    const archivedCount = transfers.length - activeTransfers.length;
+
+    if (countHint) {
+      countHint.textContent = archivedCount > 0
+        ? `${UI.formatNumber(activeTransfers.length)} تحويل نشط · (${UI.formatNumber(archivedCount)} في الأرشيف)`
+        : `${UI.formatNumber(activeTransfers.length)} تحويل نشط`;
+    }
+    if (archBtn) {
+      archBtn.disabled = activeTransfers.length === 0;
+    }
+
     const whMap = {};
     warehouses.forEach((w) => {
       whMap[w.id] = w.name;
     });
 
-    if (transfers.length === 0) {
+    if (activeTransfers.length === 0) {
       tbody.innerHTML = `
         <tr>
           <td colspan="6" style="text-align: center; padding: 22px; color: var(--text-muted);">
-            لا توجد عمليات تحويل بضاعة مسجلة بين المخازن بعد.
+            ${archivedCount > 0
+              ? 'جميع تحويلات المخازن مرحّلة إلى الأرشيف حالياً (أرصدة المخازن ثابتة ولم تتأثر).'
+              : 'لا توجد عمليات تحويل بضاعة مسجلة بين المخازن بعد.'}
           </td>
         </tr>
       `;
       return;
     }
 
-    tbody.innerHTML = transfers
-      .slice(0, 30)
+    tbody.innerHTML = activeTransfers
+      .slice(0, 50)
       .map(
         (tr, idx) => `
         <tr>
@@ -680,6 +696,37 @@ const Warehouses = {
       `
       )
       .join('');
+  },
+
+  async archiveTransfersHistory() {
+    const transfers = await getAllTransfers();
+    const active = transfers.filter((t) => !t.isArchived);
+    if (active.length === 0) {
+      UI.showToast('لا توجد تحويلات مخازن حالية لترحيلها إلى الأرشيف', 'warning');
+      return;
+    }
+
+    const confirmed = await UI.confirmAction({
+      title: 'ترحيل تحويلات المخازن للأرشيف',
+      message: `هل أنت متأكد من ترحيل جميع تحويلات البضاعة الحالية (${UI.formatNumber(active.length)} تحويل) إلى الأرشيف؟ (لن تتأثر أرصدة أو كميات المخازن نهائياً)`,
+      confirmText: 'نعم، ترحيل إلى الأرشيف',
+      cancelText: 'إلغاء',
+      isDanger: false,
+    });
+    if (!confirmed) return;
+
+    const btn = document.getElementById('archiveTransfersBtn');
+    try {
+      UI.setButtonLoading(btn, true);
+      const batch = await archiveTransfersBatch();
+      UI.showToast(`تم ترحيل ${UI.formatNumber(batch.recordsCount)} تحويل إلى دفعة الأرشيف #${batch.batchNumber} بنجاح`, 'success');
+      await this.renderTransferHistory();
+      if (typeof Archive !== 'undefined') await Archive.render();
+    } catch (err) {
+      UI.showToast(err.message || 'تعذر ترحيل التحويلات للأرشيف', 'error');
+    } finally {
+      UI.setButtonLoading(btn, false);
+    }
   },
 
   openAddWarehouseModal() {

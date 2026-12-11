@@ -74,7 +74,7 @@ const Backup = {
       setTxt('backupInvCount', `${(data.inventory || []).length} صنف (${(data.warehouses || []).length} مخازن)`);
       setTxt(
         'backupPurCount',
-        `${(data.purchases || []).length} فاتورة/سداد · ${(data.cashSales || []).length} بيع · ${(data.treasuryTransactions || []).length} حركة خزينة`
+        `${(data.purchases || []).length} فاتورة/سداد · ${(data.cashSales || []).length} بيع · ${(data.archiveBatches || []).length} دفعة أرشيف`
       );
       setTxt('backupCurrentDate', UI.formatDate(UI.getTodayDate()));
 
@@ -354,6 +354,10 @@ const Backup = {
         await Reports.render();
         if (typeof Treasuries !== 'undefined') await Treasuries.render();
         if (typeof Budget !== 'undefined' && Auth.isManager()) await Budget.render();
+        if (typeof Archive !== 'undefined') {
+          Archive.selectedBatchId = null;
+          await Archive.render();
+        }
         Auth.settings = await getAuthSettings();
         Auth.applyRolePermissions();
       } catch (err) {
@@ -389,6 +393,10 @@ const Backup = {
       await Reports.render();
       if (typeof Treasuries !== 'undefined') await Treasuries.render();
       if (typeof Budget !== 'undefined' && Auth.isManager()) await Budget.render();
+      if (typeof Archive !== 'undefined') {
+        Archive.selectedBatchId = null;
+        await Archive.render();
+      }
     } catch (err) {
       console.error('Error seeding demo data:', err);
       UI.showToast('حدث خطأ أثناء إضافة البيانات النموذجية', 'error');
@@ -427,6 +435,10 @@ const Backup = {
       await Reports.render();
       if (typeof Treasuries !== 'undefined') await Treasuries.render();
       if (typeof Budget !== 'undefined' && Auth.isManager()) await Budget.render();
+      if (typeof Archive !== 'undefined') {
+        Archive.selectedBatchId = null;
+        await Archive.render();
+      }
 
       App.navigateTo('dashboard');
     } catch (err) {

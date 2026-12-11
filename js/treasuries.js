@@ -270,14 +270,32 @@ const Treasuries = {
 
   renderLedgerTable(summary) {
     const tbody = document.getElementById('treasuryLedgerBody');
+    const hintEl = document.getElementById('treasuryActiveCountHint');
+    const archBtn = document.getElementById('archiveTreasuriesBtn');
     if (!tbody) return;
 
     const list = summary.transactions || [];
+    const hasActiveForAccount = (summary.allTransactions || []).some(
+      (tx) => !tx.isArchived && (this.selectedAccount === 'all' || tx.treasuryId === this.selectedAccount)
+    );
+    const archivedCount = Number(summary.archivedCount) || 0;
+
+    if (hintEl) {
+      hintEl.textContent = archivedCount > 0
+        ? `${UI.formatNumber(list.length)} حركة نشطة · (${UI.formatNumber(archivedCount)} حركة في الأرشيف محسوبة ضمن الأرصدة)`
+        : `${UI.formatNumber(list.length)} حركة نشطة`;
+    }
+    if (archBtn) {
+      archBtn.disabled = !hasActiveForAccount;
+    }
+
     if (list.length === 0) {
       tbody.innerHTML = `
         <tr>
           <td colspan="9" style="text-align: center; padding: 30px; color: var(--text-muted);">
-            لا توجد حركات مسجلة في النطاق المحدد. ابدأ بإتمام فاتورة بيع أو تحصيل شكك أو تسجيل رصيد افتتاحي.
+            ${archivedCount > 0 && !hasActiveForAccount
+              ? 'جميع حركات الخزائن مرحّلة للأرشيف حالياً (الأرصدة الحالية أعلاه مكتملة ودقيقة).'
+              : 'لا توجد حركات مسجلة في النطاق المحدد. ابدأ بإتمام فاتورة بيع أو تحصيل شكك أو تسجيل رصيد افتتاحي.'}
           </td>
         </tr>
       `;
@@ -676,5 +694,44 @@ const Treasuries = {
     ];
 
     await UI.copyAndShareWhatsApp(lines.join('\n'));
+  },
+
+  async archiveVisibleTransactions() {
+    const summary = await getTreasuryBalancesSummary({ treasuryId: this.selectedAccount });
+    const activeTarget = (summary.allTransactions || []).filter(
+      (tx) => !tx.isArchived && (this.selectedAccount === 'all' || tx.treasuryId === this.selectedAccount)
+    );
+    if (activeTarget.length === 0) {
+      UI.showToast('لا توجد حركات خزائن حالية لترحيلها إلى الأرشيف', 'warning');
+      return;
+    }
+
+    const scopeName =
+      this.selectedAccount === 'all'
+        ? 'جميع الخزائن والمحافظ'
+        : getTreasuryAccountMeta(this.selectedAccount).shortName;
+
+    const confirmed = await UI.confirmAction({
+      title: 'ترحيل حركات الخزائن للأرشيف',
+      message: `هل أنت متأكد من ترحيل حركات (${scopeName}) الحالية (${UI.formatNumber(activeTarget.length)} حركة) إلى الأرشيف؟ (لن تتأثر أرصدة الخزائن أو المحافظ نهائياً)`,
+      confirmText: 'نعم، ترحيل إلى الأرشيف',
+      cancelText: 'إلغاء',
+      isDanger: false,
+    });
+    if (!confirmed) return;
+
+    const btn = document.getElementById('archiveTreasuriesBtn');
+    try {
+      UI.setButtonLoading(btn, true);
+      const batch = await archiveTreasuriesBatch(this.selectedAccount);
+      UI.showToast(`تم ترحيل ${UI.formatNumber(batch.recordsCount)} حركة إلى دفعة الأرشيف #${batch.batchNumber} دون المساس بأي رصيد`, 'success');
+      await this.render();
+      if (typeof Archive !== 'undefined') await Archive.render();
+      if (typeof Budget !== 'undefined' && Auth.isManager()) await Budget.render();
+    } catch (err) {
+      UI.showToast(err.message || 'تعذر ترحيل حركات الخزائن للأرشيف', 'error');
+    } finally {
+      UI.setButtonLoading(btn, false);
+    }
   },
 };

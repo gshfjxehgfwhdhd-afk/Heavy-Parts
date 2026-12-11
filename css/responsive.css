@@ -256,10 +256,17 @@
   #treasuryDateTo,
   #budgetDateFrom,
   #budgetDateTo,
-  #budgetInvoicesSearchInput {
+  #budgetInvoicesSearchInput,
+  #archiveGlobalSearchInput,
+  #archiveBatchSearchInput {
     width: 100% !important;
     min-width: 0 !important;
     max-width: 100% !important;
+  }
+
+  .archive-batches-grid,
+  .archive-inv-meta-grid {
+    grid-template-columns: 1fr;
   }
 
   .view-container div[style*="min-width: 240px"],
@@ -277,7 +284,7 @@
   #treasuryDatePresets,
   #treasuryTypeTabs,
   #budgetPeriodPresets,
-  #salesHistoryFilterTabs,
+  #archiveBatchPaymentFilterTabs,
   .sale-payment-methods-bar {
     width: 100%;
     display: flex;
@@ -521,6 +528,31 @@
 
   .search-input-icon {
     right: 14px;
+  }
+
+  .register-toolbar {
+    padding: 10px 12px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .segmented-tabs {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .segmented-tabs .filter-chip {
+    flex: 1 1 auto;
+    text-align: center;
+  }
+
+  .register-summary-strip {
+    font-size: 0.78rem;
+    gap: 6px 8px;
+  }
+
+  .archive-batches-grid {
+    grid-template-columns: 1fr;
   }
 }
 

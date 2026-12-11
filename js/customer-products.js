@@ -695,72 +695,29 @@ const CustomerProducts = {
 
     try {
       const allProducts = await getProductsByCustomer(customerId);
-      let products = [...allProducts];
+      const activeProducts = allProducts.filter((p) => !p.isArchived);
+      const archivedCount = allProducts.length - activeProducts.length;
 
-      // تطبيق فلترة البحث في جدول المنتجات إن وجدت
-      if (this.tableSearchQuery) {
-        const normQ = UI.normalizeText(this.tableSearchQuery);
-        products = products.filter((p) => {
-          const normName = UI.normalizeText(p.name);
-          const normDate = UI.normalizeText(p.date || p.createdAt || '');
-          const normPrice = String(p.price || '');
-          return normName.includes(normQ) || normDate.includes(normQ) || normPrice.includes(normQ);
-        });
-      }
-
-      if (products.length === 0) {
-        if (!this.tableSearchQuery) {
-          const totalPurchasesEl = document.getElementById('customerDetailTotalPurchases');
-          const purchasesCountEl = document.getElementById('customerDetailPurchasesCount');
-          const totalPaidEl = document.getElementById('customerDetailTotalPaid');
-          const paymentsCountEl = document.getElementById('customerDetailPaymentsCount');
-          const netDebtEl = document.getElementById('customerDetailNetDebt');
-          const debtValEl = document.getElementById('customerDetailTotalDebt');
-
-          if (totalPurchasesEl) totalPurchasesEl.textContent = '0 ج.م';
-          if (purchasesCountEl) purchasesCountEl.textContent = '0 صنف مسجل';
-          if (totalPaidEl) totalPaidEl.textContent = '- 0 ج.م';
-          if (paymentsCountEl) paymentsCountEl.textContent = '0 دفعة مسددة';
-          if (netDebtEl) {
-            netDebtEl.textContent = '0 ج.م';
-            netDebtEl.style.color = 'var(--success)';
-          }
-          if (debtValEl) {
-            debtValEl.textContent = '0 ج.م';
-            debtValEl.style.color = 'var(--success)';
-          }
+      const archNoteEl = document.getElementById('custArchivedNoteStrip');
+      if (archNoteEl) {
+        if (archivedCount > 0) {
+          archNoteEl.style.display = 'block';
+          archNoteEl.textContent = `ℹ️ توجد ${UI.formatNumber(archivedCount)} حركة مرحلة إلى الأرشيف (محسوبة بالكامل ضمن صافي الشكك أعلاه)`;
+        } else {
+          archNoteEl.style.display = 'none';
         }
-
-        tableBody.innerHTML = `
-          <tr>
-            <td colspan="5">
-              <div class="empty-state" style="padding: 36px 16px;">
-                <div class="empty-state-icon">🔧</div>
-                <div class="empty-state-title">
-                  ${this.tableSearchQuery ? 'لا توجد نتائج مطابقة للبحث في هذا الجدول' : 'لا توجد قطع غيار أو معاملات مسجلة على حساب هذا العميل'}
-                </div>
-                <div class="empty-state-text">
-                  ${this.tableSearchQuery ? `لا يوجد صنف يطابق "${UI.escapeHtml(this.tableSearchQuery)}".` : 'اضغط على زر "+ إضافة صنف / منتج" لتسجيل قطعة الغيار والسعر والتاريخ، أو "💵 تسجيل دفعة" لإضافة سداد نقدي.'}
-                </div>
-                <div style="display: flex; gap: 8px; justify-content: center; margin-top: 12px;">
-                  <button class="btn btn-primary" onclick="CustomerProducts.openAddProductModal()">+ إضافة صنف جديد</button>
-                  <button class="btn btn-success" onclick="CustomerProducts.openAddPaymentModal()">💵 تسجيل سداد دفعة</button>
-                </div>
-              </div>
-            </td>
-          </tr>
-        `;
-        if (tableFoot) tableFoot.innerHTML = '';
-        return;
       }
 
+      const archBtn = document.getElementById('archiveCustLedgerBtn');
+      if (archBtn) archBtn.disabled = activeProducts.length === 0;
+
+      // حساب المجاميع دائماً من كافة معاملات العميل (النشطة + المؤرشفة)
       let totalDebt = 0;
       let totalPurchases = 0;
       let totalPayments = 0;
-
-      // حساب المجاميع من كافة المعاملات للعميل
       let purchasesCount = 0;
       let paymentsCount = 0;
+
       allProducts.forEach((p) => {
         const price = Number(p.price) || 0;
         totalDebt += price;
@@ -773,7 +730,6 @@ const CustomerProducts = {
         }
       });
 
-      // تحديث بطاقات الملخص المالي
       const totalPurchasesEl = document.getElementById('customerDetailTotalPurchases');
       const purchasesCountEl = document.getElementById('customerDetailPurchasesCount');
       const totalPaidEl = document.getElementById('customerDetailTotalPaid');
@@ -792,6 +748,53 @@ const CustomerProducts = {
       if (debtValEl) {
         debtValEl.textContent = UI.formatCurrency(totalDebt);
         debtValEl.style.color = totalDebt > 0 ? 'var(--danger)' : 'var(--success)';
+      }
+
+      let products = [...activeProducts];
+
+      // تطبيق فلترة البحث في جدول المنتجات النشطة إن وجدت
+      if (this.tableSearchQuery) {
+        const normQ = UI.normalizeText(this.tableSearchQuery);
+        products = products.filter((p) => {
+          const normName = UI.normalizeText(p.name);
+          const normDate = UI.normalizeText(p.date || p.createdAt || '');
+          const normPrice = String(p.price || '');
+          return normName.includes(normQ) || normDate.includes(normQ) || normPrice.includes(normQ);
+        });
+      }
+
+      if (products.length === 0) {
+        const allArchivedEmpty = activeProducts.length === 0 && archivedCount > 0 && !this.tableSearchQuery;
+        tableBody.innerHTML = `
+          <tr>
+            <td colspan="5">
+              <div class="empty-state" style="padding: 36px 16px;">
+                <div class="empty-state-icon">${allArchivedEmpty ? '🗂️' : '🔧'}</div>
+                <div class="empty-state-title">
+                  ${this.tableSearchQuery
+                    ? 'لا توجد نتائج مطابقة للبحث في هذا الجدول'
+                    : allArchivedEmpty
+                      ? 'تم ترحيل معاملات هذا العميل إلى الأرشيف'
+                      : 'لا توجد قطع غيار أو معاملات مسجلة على حساب هذا العميل'}
+                </div>
+                <div class="empty-state-text">
+                  ${this.tableSearchQuery
+                    ? `لا يوجد صنف يطابق "${UI.escapeHtml(this.tableSearchQuery)}".`
+                    : allArchivedEmpty
+                      ? 'الرصيد وصافي الشكك أعلاه لا يزال محسوباً بدقة، والجدول جاهز لاستقبال معاملات جديدة.'
+                      : 'اضغط على زر "+ إضافة صنف / منتج" لتسجيل قطعة الغيار والسعر والتاريخ، أو "💵 تسجيل دفعة" لإضافة سداد نقدي.'}
+                </div>
+                <div style="display: flex; gap: 8px; justify-content: center; margin-top: 12px; flex-wrap: wrap;">
+                  <button class="btn btn-primary" onclick="CustomerProducts.openAddProductModal()">+ إضافة صنف جديد</button>
+                  <button class="btn btn-success" onclick="CustomerProducts.openAddPaymentModal()">💵 تسجيل سداد دفعة</button>
+                  ${allArchivedEmpty ? '<button class="btn btn-secondary" onclick="App.navigateTo(\'archive\')">🗂️ عرض الأرشيف</button>' : ''}
+                </div>
+              </div>
+            </td>
+          </tr>
+        `;
+        if (tableFoot) tableFoot.innerHTML = '';
+        return;
       }
 
       const rowsHTML = products.map((prod, index) => {
@@ -865,12 +868,12 @@ const CustomerProducts = {
 
       tableBody.innerHTML = rowsHTML.join('');
 
-      // تذييل الجدول بالإجمالي الكلي للقطع والدفعات
+      // تذييل الجدول بالإجمالي الكلي لحساب العميل
       if (tableFoot) {
         tableFoot.innerHTML = `
           <tr style="background: #f8fafc; font-weight: 800; border-top: 2px solid var(--border-medium);">
             <td colspan="3" style="text-align: right; padding: 12px 18px; font-size: 0.95rem;">
-              إجمالي المسحوبات (${allProducts.filter(p => (Number(p.price) || 0) >= 0).length} صنف):
+              إجمالي المسحوبات الكلي (${purchasesCount} صنف):
               <span style="color: var(--danger); font-size: 1.05rem; margin-right: 6px;">${UI.formatCurrency(totalPurchases)}</span>
               ${totalPayments > 0 ? ` | إجمالي المسدد: <span style="color: var(--success); font-size: 1.05rem; margin-right: 6px;">- ${UI.formatCurrency(totalPayments)}</span>` : ''}
             </td>
@@ -883,6 +886,39 @@ const CustomerProducts = {
       }
     } catch (err) {
       console.error('Error rendering customer products table:', err);
+    }
+  },
+
+  async archiveCurrentCustomerLedger() {
+    if (!this.currentCustomerId) return;
+    const allProducts = await getProductsByCustomer(this.currentCustomerId);
+    const activeCount = allProducts.filter((p) => !p.isArchived).length;
+    if (activeCount === 0) {
+      UI.showToast('لا توجد معاملات حالية في سجل هذا العميل لترحيلها إلى الأرشيف', 'warning');
+      return;
+    }
+
+    const custName = (this.currentCustomer && this.currentCustomer.name) || 'هذا العميل';
+    const confirmed = await UI.confirmAction({
+      title: `ترحيل سجل العميل للأرشيف`,
+      message: `هل أنت متأكد من ترحيل جميع الحركات الحالية للعميل "${custName}" (${UI.formatNumber(activeCount)} حركة) إلى الأرشيف؟ (لن يتأثر صافي مديونية الشكك نهائياً)`,
+      confirmText: 'نعم، ترحيل إلى الأرشيف',
+      cancelText: 'إلغاء',
+      isDanger: false,
+    });
+    if (!confirmed) return;
+
+    const btn = document.getElementById('archiveCustLedgerBtn');
+    try {
+      UI.setButtonLoading(btn, true);
+      const batch = await archiveCustomerLedgerBatch(this.currentCustomerId);
+      UI.showToast(`تم ترحيل ${UI.formatNumber(batch.recordsCount)} حركة إلى دفعة الأرشيف #${batch.batchNumber} دون التأثير على رصيد العميل`, 'success');
+      await this.renderCustomerProducts(this.currentCustomerId);
+      if (typeof Archive !== 'undefined') await Archive.render();
+    } catch (err) {
+      UI.showToast(err.message || 'تعذر ترحيل سجل العميل للأرشيف', 'error');
+    } finally {
+      UI.setButtonLoading(btn, false);
     }
   },
 
@@ -952,6 +988,7 @@ const CustomerProducts = {
         costTotal: 0,
         inventoryId: null,
         warehouseId: null,
+        posInvoice: false,
         date,
       });
 

@@ -7,7 +7,7 @@
  */
 
 const DB_NAME = 'TruckPartsDB';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 const TREASURY_ACCOUNTS = [
   { id: 'cash', name: 'الخزنة الرئيسية (كاش)', shortName: 'الخزنة الرئيسية', icon: '💵', color: '#059669' },
@@ -174,6 +174,16 @@ function openDatabase() {
         trTxStore.createIndex('type', 'type', { unique: false });
         trTxStore.createIndex('date', 'date', { unique: false });
         trTxStore.createIndex('refKey', 'refKey', { unique: false });
+      }
+
+      // 13. Store: ArchiveBatches (دفعات ومجموعات أرشفة الفواتير)
+      if (!db.objectStoreNames.contains('archiveBatches')) {
+        const batchStore = db.createObjectStore('archiveBatches', {
+          keyPath: 'id',
+          autoIncrement: true,
+        });
+        batchStore.createIndex('batchNumber', 'batchNumber', { unique: false });
+        batchStore.createIndex('archivedAt', 'archivedAt', { unique: false });
       }
     };
   });
@@ -566,16 +576,26 @@ async function addProduct(product) {
 
     const newProduct = {
       customerId,
+      customerName: (product.customerName || '').trim(),
+      invoiceNumber: product.invoiceNumber ? String(product.invoiceNumber).trim() : '',
       name,
       price,
       qty,
       unitPrice,
       costPrice,
       costTotal,
+      items: Array.isArray(product.items) ? product.items : null,
       inventoryId,
       warehouseId,
+      warehouseName: (product.warehouseName || '').trim(),
+      notes: (product.notes || '').trim(),
       type: product.type || (price < 0 ? 'payment' : 'item'),
       treasuryId,
+      posInvoice: Boolean(product.posInvoice),
+      isArchived: Boolean(product.isArchived),
+      archiveBatchId: product.archiveBatchId || null,
+      archivedAt: product.isArchived ? (product.archivedAt || createdAt) : null,
+      archiveOrder: Number(product.archiveOrder) || 0,
       date,
       createdAt,
     };
@@ -1023,6 +1043,31 @@ async function deleteSupplier(id) {
 async function getAllPurchases() {
   const list = await getAllFromStore('purchases');
   return list.sort((a, b) => (b.date || b.createdAt || '').localeCompare(a.date || a.createdAt || ''));
+}
+
+async function getActiveSupplierPurchases(supplierId = null) {
+  const [purchases, suppliers] = await Promise.all([
+    getAllPurchases(),
+    getAllSuppliers(),
+  ]);
+  const supMap = {};
+  for (const s of suppliers) supMap[Number(s.id)] = s;
+  const sIdNum = supplierId ? Number(supplierId) : null;
+
+  return purchases
+    .filter((p) => {
+      if (p.isArchived) return false;
+      if (sIdNum && Number(p.supplierId) !== sIdNum) return false;
+      return true;
+    })
+    .map((p) => {
+      const sup = supMap[Number(p.supplierId)];
+      return {
+        ...p,
+        supplierName: (p.supplierName || (sup && sup.name) || `مورد #${p.supplierId}`).trim(),
+        supplierCompany: (sup && sup.company) || '',
+      };
+    });
 }
 
 /**
@@ -1600,6 +1645,7 @@ async function addCashSale(sale) {
             .join(' + ');
           const shekekProd = {
             customerId: record.customerId,
+            customerName: record.customerName,
             name: `متبقي فاتورة ${record.invoiceNumber}: ${combinedName} (إجمالي ${invoiceTotal} - مدفوع ${paidAmount})`,
             price: shekekAmount,
             qty: 1,
@@ -1608,7 +1654,12 @@ async function addCashSale(sale) {
             costTotal: shekekCost,
             inventoryId: null,
             warehouseId: record.warehouseId,
+            warehouseName: record.warehouseName,
             type: 'item',
+            posInvoice: false,
+            isArchived: Boolean(record.isArchived),
+            archiveBatchId: null,
+            archivedAt: record.archivedAt || null,
             date,
             createdAt,
           };
@@ -1721,6 +1772,1346 @@ async function deleteCashSale(id) {
     tx.oncomplete = () => resolve(true);
     tx.onerror = (e) => reject(e.target.error);
   });
+}
+
+// --------------------------------------------------------------------------
+// نظام أرشفة الفواتير والمجموعات (Invoices Archive Batches System)
+// قاعدة الأمان المالي: تغيير حالة وربط بالدفعة فقط - حظر الحذف الفعلي نهائياً
+// --------------------------------------------------------------------------
+
+function formatArchiveDateTime(isoString) {
+  const d = isoString ? new Date(isoString) : new Date();
+  const valid = !Number.isNaN(d.getTime()) ? d : new Date();
+  const yyyy = valid.getFullYear();
+  const mm = String(valid.getMonth() + 1).padStart(2, '0');
+  const dd = String(valid.getDate()).padStart(2, '0');
+  const hours24 = valid.getHours();
+  const mins = String(valid.getMinutes()).padStart(2, '0');
+  const period = hours24 >= 12 ? 'م' : 'ص';
+  const hours12 = hours24 % 12 || 12;
+  return {
+    dateIso: `${yyyy}-${mm}-${dd}`,
+    dateFormatted: `${yyyy}/${mm}/${dd}`,
+    timeFormatted: `${hours12}:${mins} ${period}`,
+  };
+}
+
+function normalizePosCashSaleRecord(s, customerMap = {}) {
+  const paymentMethod = s.paymentMethod || 'cash';
+  const treasuryId = normalizeTreasuryId(s.treasuryId || (paymentMethod === 'partial' ? 'cash' : paymentMethod));
+  const fullTotal =
+    Number(s.invoiceTotal) > 0
+      ? Number(s.invoiceTotal)
+      : (Number(s.paidAmount) || Number(s.totalAmount) || 0) + (Number(s.shekekAmount) || 0);
+  const paidAmount = paymentMethod === 'partial' ? (Number(s.paidAmount) || Number(s.totalAmount) || 0) : fullTotal;
+  const shekekAmount = paymentMethod === 'partial' ? Math.max(0, fullTotal - paidAmount) : 0;
+  const custName =
+    (s.customerName || '').trim() ||
+    (s.customerId && customerMap[Number(s.customerId)]) ||
+    'عميل نقدي';
+
+  return {
+    store: 'cashSales',
+    id: Number(s.id),
+    uid: `cashSales:${s.id}`,
+    invoiceNumber: (s.invoiceNumber || `SLS-${s.id}`).trim(),
+    customerId: s.customerId ? Number(s.customerId) : null,
+    customerName: custName,
+    warehouseId: s.warehouseId ? Number(s.warehouseId) : null,
+    warehouseName: (s.warehouseName || '').trim(),
+    date: s.date || (s.createdAt ? s.createdAt.split('T')[0] : ''),
+    createdAt: s.createdAt || '',
+    paymentMethod,
+    treasuryId,
+    invoiceTotal: fullTotal,
+    paidAmount,
+    shekekAmount,
+    items: Array.isArray(s.items) ? s.items : [],
+    notes: (s.notes || '').trim(),
+    shekekProductId: s.shekekProductId ? Number(s.shekekProductId) : null,
+    isArchived: Boolean(s.isArchived),
+    archiveBatchId: s.archiveBatchId ? Number(s.archiveBatchId) : null,
+    archivedAt: s.archivedAt || null,
+    archiveOrder: Number(s.archiveOrder) || 0,
+  };
+}
+
+function normalizePosShekekRecord(p, customerMap = {}) {
+  const fullTotal = Number(p.price) || 0;
+  const custName =
+    (p.customerName || '').trim() ||
+    customerMap[Number(p.customerId)] ||
+    `عميل #${p.customerId}`;
+  const items =
+    Array.isArray(p.items) && p.items.length > 0
+      ? p.items
+      : [
+          {
+            inventoryId: p.inventoryId || null,
+            name: (p.name || 'أصناف شكك').trim(),
+            qty: Number(p.qty) || 1,
+            unitPrice: Number(p.unitPrice) || fullTotal,
+          },
+        ];
+
+  return {
+    store: 'products',
+    id: Number(p.id),
+    uid: `products:${p.id}`,
+    invoiceNumber: (p.invoiceNumber || `SHK-${p.id}`).trim(),
+    customerId: p.customerId ? Number(p.customerId) : null,
+    customerName: custName,
+    warehouseId: p.warehouseId ? Number(p.warehouseId) : null,
+    warehouseName: (p.warehouseName || '').trim(),
+    date: p.date || (p.createdAt ? p.createdAt.split('T')[0] : ''),
+    createdAt: p.createdAt || '',
+    paymentMethod: 'shekek',
+    treasuryId: null,
+    invoiceTotal: fullTotal,
+    paidAmount: 0,
+    shekekAmount: fullTotal,
+    items,
+    notes: (p.notes || '').trim(),
+    shekekProductId: null,
+    isArchived: Boolean(p.isArchived),
+    archiveBatchId: p.archiveBatchId ? Number(p.archiveBatchId) : null,
+    archivedAt: p.archivedAt || null,
+    archiveOrder: Number(p.archiveOrder) || 0,
+  };
+}
+
+function sortPosInvoicesNewestFirst(list) {
+  return list.sort((a, b) => {
+    const dCmp = String(b.date || '').localeCompare(String(a.date || ''));
+    if (dCmp !== 0) return dCmp;
+    const cCmp = String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    if (cCmp !== 0) return cCmp;
+    return (Number(b.id) || 0) - (Number(a.id) || 0);
+  });
+}
+
+async function getActivePosInvoices() {
+  const [cashSales, products, customers] = await Promise.all([
+    getAllFromStore('cashSales'),
+    getAllFromStore('products'),
+    getAllFromStore('customers'),
+  ]);
+
+  const customerMap = {};
+  for (const c of customers) customerMap[Number(c.id)] = c.name;
+
+  const linkedPartialProdIds = new Set(
+    cashSales.map((s) => Number(s.shekekProductId)).filter(Boolean)
+  );
+
+  const activeInvoices = [];
+
+  for (const s of cashSales) {
+    if (s.isArchived) continue;
+    activeInvoices.push(normalizePosCashSaleRecord(s, customerMap));
+  }
+
+  for (const p of products) {
+    if (p.isArchived) continue;
+    if ((Number(p.price) || 0) <= 0 || p.type === 'payment') continue;
+    if (linkedPartialProdIds.has(Number(p.id))) continue;
+    const isPosShekek = Boolean(p.posInvoice) || String(p.invoiceNumber || '').startsWith('SHK-');
+    if (!isPosShekek) continue;
+    activeInvoices.push(normalizePosShekekRecord(p, customerMap));
+  }
+
+  return sortPosInvoicesNewestFirst(activeInvoices);
+}
+
+async function getPosInvoiceRecord(storeName, id) {
+  const targetStore = storeName === 'products' ? 'products' : 'cashSales';
+  const [rec, customers] = await Promise.all([
+    getByIdFromStore(targetStore, Number(id)),
+    getAllFromStore('customers'),
+  ]);
+  if (!rec) return null;
+  const customerMap = {};
+  for (const c of customers) customerMap[Number(c.id)] = c.name;
+  return targetStore === 'products'
+    ? normalizePosShekekRecord(rec, customerMap)
+    : normalizePosCashSaleRecord(rec, customerMap);
+}
+
+const ARCHIVE_CATEGORY_META = {
+  sales: {
+    id: 'sales',
+    label: 'فواتير المبيعات (كاش وشكك)',
+    shortLabel: 'فواتير المبيعات',
+    icon: '🛒',
+    managerOnly: false,
+    unitLabel: 'فاتورة',
+  },
+  suppliers: {
+    id: 'suppliers',
+    label: 'فواتير ومعاملات الموردين',
+    shortLabel: 'فواتير الموردين',
+    icon: '📦',
+    managerOnly: true,
+    unitLabel: 'معاملة',
+  },
+  customers: {
+    id: 'customers',
+    label: 'سجلات وحسابات العملاء',
+    shortLabel: 'سجلات العملاء',
+    icon: '👥',
+    managerOnly: false,
+    unitLabel: 'حركة',
+  },
+  treasuries: {
+    id: 'treasuries',
+    label: 'حركات الخزائن والمحافظ',
+    shortLabel: 'حركات الخزائن',
+    icon: '🏦',
+    managerOnly: true,
+    unitLabel: 'حركة',
+  },
+  financials: {
+    id: 'financials',
+    label: 'المصروفات والإيرادات',
+    shortLabel: 'المصروفات والإيرادات',
+    icon: '💸',
+    managerOnly: true,
+    unitLabel: 'قيد',
+  },
+  transfers: {
+    id: 'transfers',
+    label: 'تحويلات البضاعة بين المخازن',
+    shortLabel: 'تحويلات المخازن',
+    icon: '🔄',
+    managerOnly: true,
+    unitLabel: 'تحويل',
+  },
+};
+
+function getArchiveCategoryMeta(category) {
+  return ARCHIVE_CATEGORY_META[category] || ARCHIVE_CATEGORY_META.sales;
+}
+
+/**
+ * ترحيل جميع الفواتير الحالية في شاشة البيع إلى دفعة أرشفة جديدة (Status Change Only - لا حذف نهائياً)
+ */
+async function archiveCurrentInvoicesBatch() {
+  const db = await openDatabase();
+  const hasBatchesStore = db.objectStoreNames.contains('archiveBatches');
+  if (!hasBatchesStore) {
+    throw new Error('مخزن الأرشيف غير مهيأ بعد، يرجى إعادة تحميل الصفحة');
+  }
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['archiveBatches', 'cashSales', 'products', 'customers'], 'readwrite');
+    const batchStore = tx.objectStore('archiveBatches');
+    const saleStore = tx.objectStore('cashSales');
+    const prodStore = tx.objectStore('products');
+    const custStore = tx.objectStore('customers');
+
+    let batches = [];
+    let cashSales = [];
+    let products = [];
+    let customers = [];
+    let pending = 4;
+    let createdBatch = null;
+    let errorDuringTx = null;
+
+    const onOneDone = () => {
+      pending -= 1;
+      if (pending !== 0) return;
+
+      const customerMap = {};
+      for (const c of customers) customerMap[Number(c.id)] = c.name;
+
+      const linkedPartialProdIds = new Set(
+        cashSales.map((s) => Number(s.shekekProductId)).filter(Boolean)
+      );
+
+      const rawCashActive = [];
+      const rawShekekActive = [];
+
+      for (const s of cashSales) {
+        if (!s.isArchived) {
+          rawCashActive.push({
+            norm: normalizePosCashSaleRecord(s, customerMap),
+            raw: s,
+          });
+        }
+      }
+
+      for (const p of products) {
+        if (p.isArchived) continue;
+        if ((Number(p.price) || 0) <= 0 || p.type === 'payment') continue;
+        if (linkedPartialProdIds.has(Number(p.id))) continue;
+        const isPosShekek = Boolean(p.posInvoice) || String(p.invoiceNumber || '').startsWith('SHK-');
+        if (!isPosShekek) continue;
+        rawShekekActive.push({
+          norm: normalizePosShekekRecord(p, customerMap),
+          raw: p,
+        });
+      }
+
+      const combined = [...rawCashActive, ...rawShekekActive].sort((a, b) => {
+        const dCmp = String(b.norm.date || '').localeCompare(String(a.norm.date || ''));
+        if (dCmp !== 0) return dCmp;
+        const cCmp = String(b.norm.createdAt || '').localeCompare(String(a.norm.createdAt || ''));
+        if (cCmp !== 0) return cCmp;
+        return (Number(b.norm.id) || 0) - (Number(a.norm.id) || 0);
+      });
+
+      if (combined.length === 0) {
+        errorDuringTx = new Error('لا توجد فواتير حالية في الشاشة لترحيلها إلى الأرشيف');
+        try { tx.abort(); } catch {}
+        return;
+      }
+
+      const maxBatchNum = batches.reduce((max, b) => Math.max(max, Number(b.batchNumber) || 0), 0);
+      const batchNumber = maxBatchNum + 1;
+      const archivedAt = new Date().toISOString();
+      const dt = formatArchiveDateTime(archivedAt);
+
+      let totalAmount = 0;
+      let cashTotal = 0;
+      let vodafoneTotal = 0;
+      let instapayTotal = 0;
+      let shekekTotal = 0;
+      let partialTotal = 0;
+      let cashCount = 0;
+      let vodafoneCount = 0;
+      let instapayCount = 0;
+      let shekekCount = 0;
+      let partialCount = 0;
+
+      const invoiceRefs = combined.map((entry, idx) => {
+        const inv = entry.norm;
+        const amt = Number(inv.invoiceTotal) || 0;
+        totalAmount += amt;
+
+        if (inv.paymentMethod === 'vodafone_cash') {
+          vodafoneTotal += amt;
+          vodafoneCount += 1;
+        } else if (inv.paymentMethod === 'instapay') {
+          instapayTotal += amt;
+          instapayCount += 1;
+        } else if (inv.paymentMethod === 'shekek') {
+          shekekTotal += amt;
+          shekekCount += 1;
+        } else if (inv.paymentMethod === 'partial') {
+          partialTotal += amt;
+          partialCount += 1;
+        } else {
+          cashTotal += amt;
+          cashCount += 1;
+        }
+
+        return {
+          store: inv.store,
+          id: Number(inv.id),
+          invoiceNumber: inv.invoiceNumber,
+          order: idx + 1,
+        };
+      });
+
+      const batchRecord = {
+        batchNumber,
+        category: 'sales',
+        categoryLabel: ARCHIVE_CATEGORY_META.sales.label,
+        scopeContext: null,
+        label: `دفعة أرشفة #${batchNumber} (فواتير المبيعات) - بتاريخ ${dt.dateFormatted} - الساعة ${dt.timeFormatted}`,
+        date: dt.dateIso,
+        dateFormatted: dt.dateFormatted,
+        timeFormatted: dt.timeFormatted,
+        archivedAt,
+        recordsCount: combined.length,
+        invoicesCount: combined.length,
+        totalAmount,
+        cashTotal,
+        vodafoneTotal,
+        instapayTotal,
+        shekekTotal,
+        partialTotal,
+        cashCount,
+        vodafoneCount,
+        instapayCount,
+        shekekCount,
+        partialCount,
+        invoiceRefs,
+        refs: invoiceRefs,
+      };
+
+      const addBatchReq = batchStore.add(batchRecord);
+      addBatchReq.onsuccess = () => {
+        const batchId = addBatchReq.result;
+        createdBatch = { id: batchId, ...batchRecord };
+
+        // تغيير الحالة فقط (Soft Archive) وربطها برقم الدفعة — يمنع الحذف نهائياً
+        combined.forEach((entry, idx) => {
+          const order = idx + 1;
+          const updatedRec = {
+            ...entry.raw,
+            isArchived: true,
+            archiveBatchId: batchId,
+            archivedAt,
+            archiveOrder: order,
+          };
+
+          if (entry.norm.store === 'cashSales') {
+            saleStore.put(updatedRec);
+            if (entry.raw.shekekProductId) {
+              const linkedReq = prodStore.get(Number(entry.raw.shekekProductId));
+              linkedReq.onsuccess = () => {
+                if (linkedReq.result) {
+                  prodStore.put({
+                    ...linkedReq.result,
+                    isArchived: true,
+                    archiveBatchId: batchId,
+                    archivedAt,
+                    archiveOrder: order,
+                  });
+                }
+              };
+            }
+          } else {
+            prodStore.put(updatedRec);
+          }
+        });
+      };
+    };
+
+    const r1 = batchStore.getAll();
+    r1.onsuccess = () => { batches = r1.result || []; onOneDone(); };
+    const r2 = saleStore.getAll();
+    r2.onsuccess = () => { cashSales = r2.result || []; onOneDone(); };
+    const r3 = prodStore.getAll();
+    r3.onsuccess = () => { products = r3.result || []; onOneDone(); };
+    const r4 = custStore.getAll();
+    r4.onsuccess = () => { customers = r4.result || []; onOneDone(); };
+
+    tx.oncomplete = () => resolve(createdBatch);
+    tx.onabort = () => reject(errorDuringTx || new Error('تم إلغاء عملية الأرشفة'));
+    tx.onerror = (e) => reject(errorDuringTx || e.target.error);
+  });
+}
+
+/**
+ * أرشفة سجل فواتير ومعاملات الموردين (إما السجل العام أو لمورد محدد)
+ * قاعدة الأمان المالي: تغيير حالة فقط بدون حذف أو تأثير على أرصدة الموردين أو الخزائن
+ */
+async function archiveSuppliersBatch(supplierId = null) {
+  const db = await openDatabase();
+  if (!db.objectStoreNames.contains('archiveBatches')) {
+    throw new Error('مخزن الأرشيف غير مهيأ بعد، يرجى إعادة تحميل الصفحة');
+  }
+  const sIdNum = supplierId ? Number(supplierId) : null;
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['archiveBatches', 'purchases', 'suppliers'], 'readwrite');
+    const batchStore = tx.objectStore('archiveBatches');
+    const purStore = tx.objectStore('purchases');
+    const supStore = tx.objectStore('suppliers');
+
+    let batches = [];
+    let purchases = [];
+    let suppliers = [];
+    let pending = 3;
+    let createdBatch = null;
+    let errorDuringTx = null;
+
+    const onOneDone = () => {
+      pending -= 1;
+      if (pending !== 0) return;
+
+      const supMap = {};
+      for (const s of suppliers) supMap[Number(s.id)] = s.name;
+
+      const target = purchases
+        .filter((p) => {
+          if (p.isArchived) return false;
+          if (sIdNum && Number(p.supplierId) !== sIdNum) return false;
+          return true;
+        })
+        .sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')));
+
+      if (target.length === 0) {
+        errorDuringTx = new Error('لا توجد فواتير أو معاملات موردين حالية لترحيلها إلى الأرشيف');
+        try { tx.abort(); } catch {}
+        return;
+      }
+
+      const maxBatchNum = batches.reduce((max, b) => Math.max(max, Number(b.batchNumber) || 0), 0);
+      const batchNumber = maxBatchNum + 1;
+      const archivedAt = new Date().toISOString();
+      const dt = formatArchiveDateTime(archivedAt);
+
+      let totalAmount = 0;
+      let invoiceCount = 0;
+      let invoiceTotal = 0;
+      let invoicePaidTotal = 0;
+      let saleToSupplierCount = 0;
+      let saleToSupplierTotal = 0;
+      let paymentCount = 0;
+      let paymentTotal = 0;
+
+      const refs = target.map((r, idx) => {
+        const type = r.type || 'invoice';
+        if (type === 'payment') {
+          const paid = Number(r.paidAmount) || 0;
+          paymentCount += 1;
+          paymentTotal += paid;
+          totalAmount += paid;
+        } else if (type === 'sale_to_supplier') {
+          const tot = Number(r.totalAmount) || 0;
+          saleToSupplierCount += 1;
+          saleToSupplierTotal += tot;
+          totalAmount += tot;
+        } else {
+          const tot = Number(r.totalAmount) || 0;
+          invoiceCount += 1;
+          invoiceTotal += tot;
+          invoicePaidTotal += Number(r.paidAmount) || 0;
+          totalAmount += tot;
+        }
+        return {
+          store: 'purchases',
+          id: Number(r.id),
+          invoiceNumber: r.invoiceNumber || `PUR-${r.id}`,
+          order: idx + 1,
+        };
+      });
+
+      const scopedSupName = sIdNum ? (supMap[sIdNum] || target[0].supplierName || `مورد #${sIdNum}`) : null;
+      const scopeContext = sIdNum ? { partyId: sIdNum, partyName: scopedSupName } : null;
+      const scopeTitle = scopedSupName ? `مورد: ${scopedSupName}` : 'فواتير الموردين';
+
+      const batchRecord = {
+        batchNumber,
+        category: 'suppliers',
+        categoryLabel: ARCHIVE_CATEGORY_META.suppliers.label,
+        scopeContext,
+        label: `دفعة أرشفة #${batchNumber} (${scopeTitle}) - بتاريخ ${dt.dateFormatted} - الساعة ${dt.timeFormatted}`,
+        date: dt.dateIso,
+        dateFormatted: dt.dateFormatted,
+        timeFormatted: dt.timeFormatted,
+        archivedAt,
+        recordsCount: target.length,
+        invoicesCount: target.length,
+        totalAmount,
+        summaryMetrics: {
+          invoiceCount,
+          invoiceTotal,
+          invoicePaidTotal,
+          saleToSupplierCount,
+          saleToSupplierTotal,
+          paymentCount,
+          paymentTotal,
+        },
+        refs,
+        invoiceRefs: refs,
+      };
+
+      const addReq = batchStore.add(batchRecord);
+      addReq.onsuccess = () => {
+        const batchId = addReq.result;
+        createdBatch = { id: batchId, ...batchRecord };
+        target.forEach((raw, idx) => {
+          purStore.put({
+            ...raw,
+            isArchived: true,
+            archiveBatchId: batchId,
+            archivedAt,
+            archiveOrder: idx + 1,
+          });
+        });
+      };
+    };
+
+    batchStore.getAll().onsuccess = (e) => { batches = e.target.result || []; onOneDone(); };
+    purStore.getAll().onsuccess = (e) => { purchases = e.target.result || []; onOneDone(); };
+    supStore.getAll().onsuccess = (e) => { suppliers = e.target.result || []; onOneDone(); };
+
+    tx.oncomplete = () => resolve(createdBatch);
+    tx.onabort = () => reject(errorDuringTx || new Error('تم إلغاء عملية الأرشفة'));
+    tx.onerror = (e) => reject(errorDuringTx || e.target.error);
+  });
+}
+
+/**
+ * أرشفة سجل معاملات عميل واحد (الشكك والمسحوبات والدفعات) بدون أي تأثير على صافي المديونية
+ */
+async function archiveCustomerLedgerBatch(customerId) {
+  const cIdNum = Number(customerId);
+  if (!cIdNum) throw new Error('يرجى تحديد العميل أولاً');
+  const db = await openDatabase();
+  if (!db.objectStoreNames.contains('archiveBatches')) {
+    throw new Error('مخزن الأرشيف غير مهيأ بعد، يرجى إعادة تحميل الصفحة');
+  }
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['archiveBatches', 'products', 'customers'], 'readwrite');
+    const batchStore = tx.objectStore('archiveBatches');
+    const prodStore = tx.objectStore('products');
+    const custStore = tx.objectStore('customers');
+
+    let batches = [];
+    let products = [];
+    let customer = null;
+    let pending = 3;
+    let createdBatch = null;
+    let errorDuringTx = null;
+
+    const onOneDone = () => {
+      pending -= 1;
+      if (pending !== 0) return;
+
+      const target = products
+        .filter((p) => !p.isArchived && Number(p.customerId) === cIdNum)
+        .sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')));
+
+      if (target.length === 0) {
+        errorDuringTx = new Error('لا توجد معاملات حالية في سجل هذا العميل لترحيلها إلى الأرشيف');
+        try { tx.abort(); } catch {}
+        return;
+      }
+
+      const maxBatchNum = batches.reduce((max, b) => Math.max(max, Number(b.batchNumber) || 0), 0);
+      const batchNumber = maxBatchNum + 1;
+      const archivedAt = new Date().toISOString();
+      const dt = formatArchiveDateTime(archivedAt);
+
+      let purchasesCount = 0;
+      let purchasesTotal = 0;
+      let paymentsCount = 0;
+      let paymentsTotal = 0;
+
+      const refs = target.map((p, idx) => {
+        const price = Number(p.price) || 0;
+        if (price < 0 || p.type === 'payment') {
+          paymentsCount += 1;
+          paymentsTotal += Math.abs(price);
+        } else {
+          purchasesCount += 1;
+          purchasesTotal += price;
+        }
+        return {
+          store: 'products',
+          id: Number(p.id),
+          invoiceNumber: p.invoiceNumber || `CUST-${p.id}`,
+          order: idx + 1,
+        };
+      });
+
+      const custName = (customer && customer.name) || `عميل #${cIdNum}`;
+      const batchRecord = {
+        batchNumber,
+        category: 'customers',
+        categoryLabel: ARCHIVE_CATEGORY_META.customers.label,
+        scopeContext: { partyId: cIdNum, partyName: custName },
+        label: `دفعة أرشفة #${batchNumber} (عميل: ${custName}) - بتاريخ ${dt.dateFormatted} - الساعة ${dt.timeFormatted}`,
+        date: dt.dateIso,
+        dateFormatted: dt.dateFormatted,
+        timeFormatted: dt.timeFormatted,
+        archivedAt,
+        recordsCount: target.length,
+        invoicesCount: target.length,
+        totalAmount: purchasesTotal,
+        summaryMetrics: {
+          purchasesCount,
+          purchasesTotal,
+          paymentsCount,
+          paymentsTotal,
+          netChange: purchasesTotal - paymentsTotal,
+        },
+        refs,
+        invoiceRefs: refs,
+      };
+
+      const addReq = batchStore.add(batchRecord);
+      addReq.onsuccess = () => {
+        const batchId = addReq.result;
+        createdBatch = { id: batchId, ...batchRecord };
+        target.forEach((raw, idx) => {
+          prodStore.put({
+            ...raw,
+            isArchived: true,
+            archiveBatchId: batchId,
+            archivedAt,
+            archiveOrder: idx + 1,
+          });
+        });
+      };
+    };
+
+    batchStore.getAll().onsuccess = (e) => { batches = e.target.result || []; onOneDone(); };
+    prodStore.getAll().onsuccess = (e) => { products = e.target.result || []; onOneDone(); };
+    custStore.get(cIdNum).onsuccess = (e) => { customer = e.target.result || null; onOneDone(); };
+
+    tx.oncomplete = () => resolve(createdBatch);
+    tx.onabort = () => reject(errorDuringTx || new Error('تم إلغاء عملية الأرشفة'));
+    tx.onerror = (e) => reject(errorDuringTx || e.target.error);
+  });
+}
+
+/**
+ * أرشفة سجل حركات الخزائن والمحافظ بدون المساس بأرصدة أي خزنة أو محفظة نهائياً
+ */
+async function archiveTreasuriesBatch(treasuryId = 'all') {
+  const db = await openDatabase();
+  if (!db.objectStoreNames.contains('archiveBatches')) {
+    throw new Error('مخزن الأرشيف غير مهيأ بعد، يرجى إعادة تحميل الصفحة');
+  }
+  const filterAcc = treasuryId && treasuryId !== 'all' ? normalizeTreasuryId(treasuryId) : 'all';
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['archiveBatches', 'treasuryTransactions'], 'readwrite');
+    const batchStore = tx.objectStore('archiveBatches');
+    const trStore = tx.objectStore('treasuryTransactions');
+
+    let batches = [];
+    let transactions = [];
+    let pending = 2;
+    let createdBatch = null;
+    let errorDuringTx = null;
+
+    const onOneDone = () => {
+      pending -= 1;
+      if (pending !== 0) return;
+
+      const target = transactions
+        .filter((t) => {
+          if (t.isArchived) return false;
+          if (filterAcc !== 'all' && normalizeTreasuryId(t.treasuryId) !== filterAcc) return false;
+          return true;
+        })
+        .sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')));
+
+      if (target.length === 0) {
+        errorDuringTx = new Error('لا توجد حركات خزائن حالية لترحيلها إلى الأرشيف');
+        try { tx.abort(); } catch {}
+        return;
+      }
+
+      const maxBatchNum = batches.reduce((max, b) => Math.max(max, Number(b.batchNumber) || 0), 0);
+      const batchNumber = maxBatchNum + 1;
+      const archivedAt = new Date().toISOString();
+      const dt = formatArchiveDateTime(archivedAt);
+
+      let inTotal = 0;
+      let outTotal = 0;
+      let transferIn = 0;
+      let transferOut = 0;
+
+      const refs = target.map((t, idx) => {
+        const amt = Math.abs(Number(t.amount) || 0);
+        if (t.type === 'transfer_in') transferIn += amt;
+        else if (t.type === 'transfer_out') transferOut += amt;
+        else if (t.direction === 'out') outTotal += amt;
+        else inTotal += amt;
+
+        return {
+          store: 'treasuryTransactions',
+          id: Number(t.id),
+          invoiceNumber: `TR-${t.id}`,
+          order: idx + 1,
+        };
+      });
+
+      const scopeContext = filterAcc !== 'all'
+        ? { treasuryId: filterAcc, partyName: getTreasuryAccountMeta(filterAcc).shortName }
+        : null;
+      const scopeTitle = scopeContext ? scopeContext.partyName : 'حركات الخزائن والمحافظ';
+
+      const batchRecord = {
+        batchNumber,
+        category: 'treasuries',
+        categoryLabel: ARCHIVE_CATEGORY_META.treasuries.label,
+        scopeContext,
+        label: `دفعة أرشفة #${batchNumber} (${scopeTitle}) - بتاريخ ${dt.dateFormatted} - الساعة ${dt.timeFormatted}`,
+        date: dt.dateIso,
+        dateFormatted: dt.dateFormatted,
+        timeFormatted: dt.timeFormatted,
+        archivedAt,
+        recordsCount: target.length,
+        invoicesCount: target.length,
+        totalAmount: inTotal + outTotal + transferIn,
+        summaryMetrics: { inTotal, outTotal, transferIn, transferOut },
+        refs,
+        invoiceRefs: refs,
+      };
+
+      const addReq = batchStore.add(batchRecord);
+      addReq.onsuccess = () => {
+        const batchId = addReq.result;
+        createdBatch = { id: batchId, ...batchRecord };
+        target.forEach((raw, idx) => {
+          trStore.put({
+            ...raw,
+            isArchived: true,
+            archiveBatchId: batchId,
+            archivedAt,
+            archiveOrder: idx + 1,
+          });
+        });
+      };
+    };
+
+    batchStore.getAll().onsuccess = (e) => { batches = e.target.result || []; onOneDone(); };
+    trStore.getAll().onsuccess = (e) => { transactions = e.target.result || []; onOneDone(); };
+
+    tx.oncomplete = () => resolve(createdBatch);
+    tx.onabort = () => reject(errorDuringTx || new Error('تم إلغاء عملية الأرشفة'));
+    tx.onerror = (e) => reject(errorDuringTx || e.target.error);
+  });
+}
+
+/**
+ * أرشفة سجل المصروفات اليومية والإيرادات الأخرى بدون التأثير على الأرباح أو الميزانية
+ */
+async function archiveFinancialEntriesBatch(entryType = 'all') {
+  const db = await openDatabase();
+  if (!db.objectStoreNames.contains('archiveBatches')) {
+    throw new Error('مخزن الأرشيف غير مهيأ بعد، يرجى إعادة تحميل الصفحة');
+  }
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['archiveBatches', 'financialEntries'], 'readwrite');
+    const batchStore = tx.objectStore('archiveBatches');
+    const finStore = tx.objectStore('financialEntries');
+
+    let batches = [];
+    let entries = [];
+    let pending = 2;
+    let createdBatch = null;
+    let errorDuringTx = null;
+
+    const onOneDone = () => {
+      pending -= 1;
+      if (pending !== 0) return;
+
+      const target = entries
+        .filter((f) => {
+          if (f.isArchived) return false;
+          if (entryType === 'expense') return f.entryType !== 'revenue';
+          if (entryType === 'revenue') return f.entryType === 'revenue';
+          return true;
+        })
+        .sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')));
+
+      if (target.length === 0) {
+        errorDuringTx = new Error('لا توجد مصروفات أو إيرادات حالية لترحيلها إلى الأرشيف');
+        try { tx.abort(); } catch {}
+        return;
+      }
+
+      const maxBatchNum = batches.reduce((max, b) => Math.max(max, Number(b.batchNumber) || 0), 0);
+      const batchNumber = maxBatchNum + 1;
+      const archivedAt = new Date().toISOString();
+      const dt = formatArchiveDateTime(archivedAt);
+
+      let expenseCount = 0;
+      let expenseTotal = 0;
+      let revenueCount = 0;
+      let revenueTotal = 0;
+
+      const refs = target.map((f, idx) => {
+        const amt = Number(f.amount) || 0;
+        if (f.entryType === 'revenue') {
+          revenueCount += 1;
+          revenueTotal += amt;
+        } else {
+          expenseCount += 1;
+          expenseTotal += amt;
+        }
+        return {
+          store: 'financialEntries',
+          id: Number(f.id),
+          invoiceNumber: `FIN-${f.id}`,
+          order: idx + 1,
+        };
+      });
+
+      const scopeTitle = entryType === 'expense' ? 'المصروفات اليومية' : 'المصروفات والإيرادات';
+
+      const batchRecord = {
+        batchNumber,
+        category: 'financials',
+        categoryLabel: ARCHIVE_CATEGORY_META.financials.label,
+        scopeContext: entryType !== 'all' ? { entryType, partyName: scopeTitle } : null,
+        label: `دفعة أرشفة #${batchNumber} (${scopeTitle}) - بتاريخ ${dt.dateFormatted} - الساعة ${dt.timeFormatted}`,
+        date: dt.dateIso,
+        dateFormatted: dt.dateFormatted,
+        timeFormatted: dt.timeFormatted,
+        archivedAt,
+        recordsCount: target.length,
+        invoicesCount: target.length,
+        totalAmount: expenseTotal + revenueTotal,
+        summaryMetrics: { expenseCount, expenseTotal, revenueCount, revenueTotal },
+        refs,
+        invoiceRefs: refs,
+      };
+
+      const addReq = batchStore.add(batchRecord);
+      addReq.onsuccess = () => {
+        const batchId = addReq.result;
+        createdBatch = { id: batchId, ...batchRecord };
+        target.forEach((raw, idx) => {
+          finStore.put({
+            ...raw,
+            isArchived: true,
+            archiveBatchId: batchId,
+            archivedAt,
+            archiveOrder: idx + 1,
+          });
+        });
+      };
+    };
+
+    batchStore.getAll().onsuccess = (e) => { batches = e.target.result || []; onOneDone(); };
+    finStore.getAll().onsuccess = (e) => { entries = e.target.result || []; onOneDone(); };
+
+    tx.oncomplete = () => resolve(createdBatch);
+    tx.onabort = () => reject(errorDuringTx || new Error('تم إلغاء عملية الأرشفة'));
+    tx.onerror = (e) => reject(errorDuringTx || e.target.error);
+  });
+}
+
+/**
+ * أرشفة سجل تحويلات البضاعة بين المخازن بدون أي تأثير على أرصدة المخزون
+ */
+async function archiveTransfersBatch() {
+  const db = await openDatabase();
+  if (!db.objectStoreNames.contains('archiveBatches')) {
+    throw new Error('مخزن الأرشيف غير مهيأ بعد، يرجى إعادة تحميل الصفحة');
+  }
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['archiveBatches', 'transfers'], 'readwrite');
+    const batchStore = tx.objectStore('archiveBatches');
+    const trStore = tx.objectStore('transfers');
+
+    let batches = [];
+    let transfers = [];
+    let pending = 2;
+    let createdBatch = null;
+    let errorDuringTx = null;
+
+    const onOneDone = () => {
+      pending -= 1;
+      if (pending !== 0) return;
+
+      const target = transfers
+        .filter((t) => !t.isArchived)
+        .sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')));
+
+      if (target.length === 0) {
+        errorDuringTx = new Error('لا توجد تحويلات مخازن حالية لترحيلها إلى الأرشيف');
+        try { tx.abort(); } catch {}
+        return;
+      }
+
+      const maxBatchNum = batches.reduce((max, b) => Math.max(max, Number(b.batchNumber) || 0), 0);
+      const batchNumber = maxBatchNum + 1;
+      const archivedAt = new Date().toISOString();
+      const dt = formatArchiveDateTime(archivedAt);
+
+      let totalQty = 0;
+      const refs = target.map((t, idx) => {
+        totalQty += Number(t.qty) || 0;
+        return {
+          store: 'transfers',
+          id: Number(t.id),
+          invoiceNumber: `TRF-${t.id}`,
+          order: idx + 1,
+        };
+      });
+
+      const batchRecord = {
+        batchNumber,
+        category: 'transfers',
+        categoryLabel: ARCHIVE_CATEGORY_META.transfers.label,
+        scopeContext: null,
+        label: `دفعة أرشفة #${batchNumber} (تحويلات المخازن) - بتاريخ ${dt.dateFormatted} - الساعة ${dt.timeFormatted}`,
+        date: dt.dateIso,
+        dateFormatted: dt.dateFormatted,
+        timeFormatted: dt.timeFormatted,
+        archivedAt,
+        recordsCount: target.length,
+        invoicesCount: target.length,
+        totalAmount: 0,
+        summaryMetrics: { totalQty },
+        refs,
+        invoiceRefs: refs,
+      };
+
+      const addReq = batchStore.add(batchRecord);
+      addReq.onsuccess = () => {
+        const batchId = addReq.result;
+        createdBatch = { id: batchId, ...batchRecord };
+        target.forEach((raw, idx) => {
+          trStore.put({
+            ...raw,
+            isArchived: true,
+            archiveBatchId: batchId,
+            archivedAt,
+            archiveOrder: idx + 1,
+          });
+        });
+      };
+    };
+
+    batchStore.getAll().onsuccess = (e) => { batches = e.target.result || []; onOneDone(); };
+    trStore.getAll().onsuccess = (e) => { transfers = e.target.result || []; onOneDone(); };
+
+    tx.oncomplete = () => resolve(createdBatch);
+    tx.onabort = () => reject(errorDuringTx || new Error('تم إلغاء عملية الأرشفة'));
+    tx.onerror = (e) => reject(errorDuringTx || e.target.error);
+  });
+}
+
+async function getAllArchiveBatches(allowedCategories = null) {
+  const db = await openDatabase();
+  const hasBatches = db.objectStoreNames.contains('archiveBatches');
+  const [batches, cashSales, products, customers] = await Promise.all([
+    hasBatches ? getAllFromStore('archiveBatches') : Promise.resolve([]),
+    getAllFromStore('cashSales'),
+    getAllFromStore('products'),
+    getAllFromStore('customers'),
+  ]);
+
+  const normalizedBatches = batches.map((b) => {
+    const cat = b.category && ARCHIVE_CATEGORY_META[b.category] ? b.category : 'sales';
+    const meta = getArchiveCategoryMeta(cat);
+    const refs = Array.isArray(b.refs) ? b.refs : (Array.isArray(b.invoiceRefs) ? b.invoiceRefs : []);
+    const count = Number(b.recordsCount || b.invoicesCount || refs.length || 0);
+    return {
+      ...b,
+      category: cat,
+      categoryLabel: b.categoryLabel || meta.label,
+      categoryMeta: meta,
+      recordsCount: count,
+      invoicesCount: count,
+      refs,
+      invoiceRefs: refs,
+    };
+  });
+
+  // دعم عرض أي فواتير مبيعات مؤرشفة قديمة بدون رقم دفعة
+  const customerMap = {};
+  for (const c of customers) customerMap[Number(c.id)] = c.name;
+  const linkedPartialProdIds = new Set(cashSales.map((s) => Number(s.shekekProductId)).filter(Boolean));
+  const legacyArchived = [];
+  for (const s of cashSales) {
+    if (s.isArchived && !s.archiveBatchId) {
+      legacyArchived.push(normalizePosCashSaleRecord(s, customerMap));
+    }
+  }
+  for (const p of products) {
+    if (p.isArchived && !p.archiveBatchId && !linkedPartialProdIds.has(Number(p.id))) {
+      if ((Number(p.price) || 0) > 0 && p.type !== 'payment') {
+        legacyArchived.push(normalizePosShekekRecord(p, customerMap));
+      }
+    }
+  }
+
+  if (legacyArchived.length > 0) {
+    let legacyTotal = 0;
+    let cashTotal = 0;
+    let vodafoneTotal = 0;
+    let instapayTotal = 0;
+    let shekekTotal = 0;
+    let partialTotal = 0;
+    for (const inv of legacyArchived) {
+      legacyTotal += inv.invoiceTotal;
+      if (inv.paymentMethod === 'vodafone_cash') vodafoneTotal += inv.invoiceTotal;
+      else if (inv.paymentMethod === 'instapay') instapayTotal += inv.invoiceTotal;
+      else if (inv.paymentMethod === 'shekek') shekekTotal += inv.invoiceTotal;
+      else if (inv.paymentMethod === 'partial') partialTotal += inv.invoiceTotal;
+      else cashTotal += inv.invoiceTotal;
+    }
+    const lastIso = legacyArchived[0].archivedAt || new Date().toISOString();
+    const dt = formatArchiveDateTime(lastIso);
+    normalizedBatches.push({
+      id: 'legacy',
+      batchNumber: 0,
+      category: 'sales',
+      categoryLabel: ARCHIVE_CATEGORY_META.sales.label,
+      categoryMeta: ARCHIVE_CATEGORY_META.sales,
+      scopeContext: null,
+      label: `فواتير مؤرشفة سابقة - بتاريخ ${dt.dateFormatted}`,
+      date: dt.dateIso,
+      dateFormatted: dt.dateFormatted,
+      timeFormatted: dt.timeFormatted,
+      archivedAt: lastIso,
+      recordsCount: legacyArchived.length,
+      invoicesCount: legacyArchived.length,
+      totalAmount: legacyTotal,
+      cashTotal,
+      vodafoneTotal,
+      instapayTotal,
+      shekekTotal,
+      partialTotal,
+      isLegacyFallback: true,
+      refs: [],
+      invoiceRefs: [],
+    });
+  }
+
+  const allowedSet = Array.isArray(allowedCategories) ? new Set(allowedCategories) : null;
+  return normalizedBatches
+    .filter((b) => !allowedSet || allowedSet.has(b.category))
+    .sort((a, b) => {
+      const nCmp = (Number(b.batchNumber) || 0) - (Number(a.batchNumber) || 0);
+      if (nCmp !== 0) return nCmp;
+      return String(b.archivedAt || '').localeCompare(String(a.archivedAt || ''));
+    });
+}
+
+async function getArchiveBatchDetails(batchId) {
+  const db = await openDatabase();
+  const hasBatches = db.objectStoreNames.contains('archiveBatches');
+
+  if (batchId === 'legacy') {
+    const [cashSales, products, customers] = await Promise.all([
+      getAllFromStore('cashSales'),
+      getAllFromStore('products'),
+      getAllFromStore('customers'),
+    ]);
+    const customerMap = {};
+    for (const c of customers) customerMap[Number(c.id)] = c.name;
+    const linkedPartialProdIds = new Set(cashSales.map((s) => Number(s.shekekProductId)).filter(Boolean));
+    const allLegacy = [];
+    for (const s of cashSales) {
+      if (s.isArchived && !s.archiveBatchId) allLegacy.push(normalizePosCashSaleRecord(s, customerMap));
+    }
+    for (const p of products) {
+      if (p.isArchived && !p.archiveBatchId && !linkedPartialProdIds.has(Number(p.id)) && (Number(p.price) || 0) > 0 && p.type !== 'payment') {
+        allLegacy.push(normalizePosShekekRecord(p, customerMap));
+      }
+    }
+    sortPosInvoicesNewestFirst(allLegacy);
+    const allBatches = await getAllArchiveBatches();
+    const batch = allBatches.find((b) => b.id === 'legacy') || {
+      id: 'legacy',
+      batchNumber: 0,
+      category: 'sales',
+      categoryMeta: ARCHIVE_CATEGORY_META.sales,
+      label: 'فواتير مؤرشفة سابقة',
+      recordsCount: allLegacy.length,
+      invoicesCount: allLegacy.length,
+      totalAmount: allLegacy.reduce((sum, i) => sum + i.invoiceTotal, 0),
+    };
+    return { batch, category: 'sales', records: allLegacy, invoices: allLegacy };
+  }
+
+  const batches = hasBatches ? await getAllFromStore('archiveBatches') : [];
+  const numBatchId = Number(batchId);
+  const rawBatch = batches.find((b) => Number(b.id) === numBatchId);
+  if (!rawBatch) return null;
+
+  const category = rawBatch.category && ARCHIVE_CATEGORY_META[rawBatch.category] ? rawBatch.category : 'sales';
+  const batch = {
+    ...rawBatch,
+    category,
+    categoryMeta: getArchiveCategoryMeta(category),
+    recordsCount: Number(rawBatch.recordsCount || rawBatch.invoicesCount || 0),
+    invoicesCount: Number(rawBatch.recordsCount || rawBatch.invoicesCount || 0),
+  };
+
+  if (category === 'sales') {
+    const [cashSales, products, customers] = await Promise.all([
+      getAllFromStore('cashSales'),
+      getAllFromStore('products'),
+      getAllFromStore('customers'),
+    ]);
+    const customerMap = {};
+    for (const c of customers) customerMap[Number(c.id)] = c.name;
+    const linkedPartialProdIds = new Set(cashSales.map((s) => Number(s.shekekProductId)).filter(Boolean));
+    const cashById = new Map(cashSales.map((s) => [Number(s.id), s]));
+    const prodById = new Map(products.map((p) => [Number(p.id), p]));
+    const seenUids = new Set();
+    const invoices = [];
+    const refs = Array.isArray(rawBatch.refs) ? rawBatch.refs : (rawBatch.invoiceRefs || []);
+
+    refs.slice().sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0)).forEach((ref) => {
+      if (ref.store === 'cashSales') {
+        const s = cashById.get(Number(ref.id));
+        if (s) {
+          const norm = normalizePosCashSaleRecord(s, customerMap);
+          seenUids.add(norm.uid);
+          invoices.push(norm);
+        }
+      } else if (ref.store === 'products') {
+        const p = prodById.get(Number(ref.id));
+        if (p) {
+          const norm = normalizePosShekekRecord(p, customerMap);
+          seenUids.add(norm.uid);
+          invoices.push(norm);
+        }
+      }
+    });
+
+    for (const s of cashSales) {
+      if (Number(s.archiveBatchId) === numBatchId && !seenUids.has(`cashSales:${s.id}`)) {
+        invoices.push(normalizePosCashSaleRecord(s, customerMap));
+      }
+    }
+    for (const p of products) {
+      if (
+        Number(p.archiveBatchId) === numBatchId &&
+        !linkedPartialProdIds.has(Number(p.id)) &&
+        (Number(p.price) || 0) > 0 &&
+        p.type !== 'payment' &&
+        !seenUids.has(`products:${p.id}`)
+      ) {
+        invoices.push(normalizePosShekekRecord(p, customerMap));
+      }
+    }
+    return { batch, category: 'sales', records: invoices, invoices };
+  }
+
+  if (category === 'suppliers') {
+    const [purchases, suppliers] = await Promise.all([
+      getAllFromStore('purchases'),
+      getAllFromStore('suppliers'),
+    ]);
+    const supMap = {};
+    for (const s of suppliers) supMap[Number(s.id)] = s.name;
+    const byId = new Map(purchases.map((p) => [Number(p.id), p]));
+    const seen = new Set();
+    const records = [];
+    const refs = Array.isArray(rawBatch.refs) ? rawBatch.refs : (rawBatch.invoiceRefs || []);
+
+    refs.slice().sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0)).forEach((ref) => {
+      const p = byId.get(Number(ref.id));
+      if (p) {
+        seen.add(Number(p.id));
+        records.push({
+          ...p,
+          supplierName: (p.supplierName || supMap[Number(p.supplierId)] || `مورد #${p.supplierId}`).trim(),
+        });
+      }
+    });
+    for (const p of purchases) {
+      if (Number(p.archiveBatchId) === numBatchId && !seen.has(Number(p.id))) {
+        records.push({
+          ...p,
+          supplierName: (p.supplierName || supMap[Number(p.supplierId)] || `مورد #${p.supplierId}`).trim(),
+        });
+      }
+    }
+    return { batch, category: 'suppliers', records, invoices: [] };
+  }
+
+  if (category === 'customers') {
+    const [products, customers] = await Promise.all([
+      getAllFromStore('products'),
+      getAllFromStore('customers'),
+    ]);
+    const custMap = {};
+    for (const c of customers) custMap[Number(c.id)] = c.name;
+    const byId = new Map(products.map((p) => [Number(p.id), p]));
+    const seen = new Set();
+    const records = [];
+    const refs = Array.isArray(rawBatch.refs) ? rawBatch.refs : (rawBatch.invoiceRefs || []);
+
+    refs.slice().sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0)).forEach((ref) => {
+      const p = byId.get(Number(ref.id));
+      if (p) {
+        seen.add(Number(p.id));
+        records.push({
+          ...p,
+          customerName: (p.customerName || custMap[Number(p.customerId)] || `عميل #${p.customerId}`).trim(),
+        });
+      }
+    });
+    for (const p of products) {
+      if (Number(p.archiveBatchId) === numBatchId && !seen.has(Number(p.id))) {
+        records.push({
+          ...p,
+          customerName: (p.customerName || custMap[Number(p.customerId)] || `عميل #${p.customerId}`).trim(),
+        });
+      }
+    }
+    return { batch, category: 'customers', records, invoices: [] };
+  }
+
+  if (category === 'treasuries') {
+    const txs = await getAllFromStore('treasuryTransactions');
+    const byId = new Map(txs.map((t) => [Number(t.id), t]));
+    const seen = new Set();
+    const records = [];
+    const refs = Array.isArray(rawBatch.refs) ? rawBatch.refs : (rawBatch.invoiceRefs || []);
+    refs.slice().sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0)).forEach((ref) => {
+      const t = byId.get(Number(ref.id));
+      if (t) {
+        seen.add(Number(t.id));
+        records.push({ ...t, treasuryId: normalizeTreasuryId(t.treasuryId) });
+      }
+    });
+    for (const t of txs) {
+      if (Number(t.archiveBatchId) === numBatchId && !seen.has(Number(t.id))) {
+        records.push({ ...t, treasuryId: normalizeTreasuryId(t.treasuryId) });
+      }
+    }
+    return { batch, category: 'treasuries', records, invoices: [] };
+  }
+
+  if (category === 'financials') {
+    const entries = await getAllFromStore('financialEntries');
+    const byId = new Map(entries.map((f) => [Number(f.id), f]));
+    const seen = new Set();
+    const records = [];
+    const refs = Array.isArray(rawBatch.refs) ? rawBatch.refs : (rawBatch.invoiceRefs || []);
+    refs.slice().sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0)).forEach((ref) => {
+      const f = byId.get(Number(ref.id));
+      if (f) {
+        seen.add(Number(f.id));
+        records.push({ ...f, treasuryId: normalizeTreasuryId(f.treasuryId || 'cash') });
+      }
+    });
+    for (const f of entries) {
+      if (Number(f.archiveBatchId) === numBatchId && !seen.has(Number(f.id))) {
+        records.push({ ...f, treasuryId: normalizeTreasuryId(f.treasuryId || 'cash') });
+      }
+    }
+    return { batch, category: 'financials', records, invoices: [] };
+  }
+
+  if (category === 'transfers') {
+    const [transfers, warehouses] = await Promise.all([
+      getAllFromStore('transfers'),
+      getAllFromStore('warehouses'),
+    ]);
+    const whMap = {};
+    for (const w of warehouses) whMap[Number(w.id)] = w.name;
+    const byId = new Map(transfers.map((t) => [Number(t.id), t]));
+    const seen = new Set();
+    const records = [];
+    const refs = Array.isArray(rawBatch.refs) ? rawBatch.refs : (rawBatch.invoiceRefs || []);
+    refs.slice().sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0)).forEach((ref) => {
+      const t = byId.get(Number(ref.id));
+      if (t) {
+        seen.add(Number(t.id));
+        records.push({
+          ...t,
+          fromWarehouseName: whMap[Number(t.fromWarehouseId)] || `مخزن #${t.fromWarehouseId}`,
+          toWarehouseName: whMap[Number(t.toWarehouseId)] || `مخزن #${t.toWarehouseId}`,
+        });
+      }
+    });
+    for (const t of transfers) {
+      if (Number(t.archiveBatchId) === numBatchId && !seen.has(Number(t.id))) {
+        records.push({
+          ...t,
+          fromWarehouseName: whMap[Number(t.fromWarehouseId)] || `مخزن #${t.fromWarehouseId}`,
+          toWarehouseName: whMap[Number(t.toWarehouseId)] || `مخزن #${t.toWarehouseId}`,
+        });
+      }
+    }
+    return { batch, category: 'transfers', records, invoices: [] };
+  }
+
+  return { batch, category, records: [], invoices: [] };
 }
 
 // --------------------------------------------------------------------------
@@ -2003,7 +3394,11 @@ async function getTreasuryBalancesSummary(filters = {}) {
   let filteredTransferIn = 0;
   let filteredTransferOut = 0;
 
+  const includeArchived = filters.includeArchived === true;
+  const archivedCount = enrichedChronological.filter((tx) => tx.isArchived).length;
+
   const filteredList = enrichedChronological.filter((tx) => {
+    if (!includeArchived && tx.isArchived) return false;
     if (accountFilter !== 'all' && tx.treasuryId !== accountFilter) return false;
     if (dateFrom && (tx.date || '') < dateFrom) return false;
     if (dateTo && (tx.date || '') > dateTo) return false;
@@ -2039,6 +3434,8 @@ async function getTreasuryBalancesSummary(filters = {}) {
     balances,
     totalLiquidity,
     accountStats,
+    archivedCount,
+    allTransactions: enrichedChronological.slice().reverse(),
     transactions: filteredList.slice().reverse(), // الأحدث أولاً للعرض
     filteredSummary: {
       totalIn: filteredTotalIn,
@@ -2457,7 +3854,7 @@ async function getStoreBudgetAndProfitReport({ dateFrom = '', dateTo = '' } = {}
   // إحصاء التحويلات الداخلية للتأكيد فقط (محايدة ولا تدخل في الربح أو المصروف)
   let internalTransfersCount = 0;
   let internalTransfersVolume = 0;
-  for (const tr of treasurySummary.transactions || []) {
+  for (const tr of (treasurySummary.allTransactions || treasurySummary.transactions || [])) {
     const d = String(tr.date || '').split('T')[0];
     if (!inRange(d)) continue;
     if (tr.type === 'transfer_out') {
@@ -2532,6 +3929,7 @@ const ALL_BACKUP_STORES = [
   'financialEntries',
   'settings',
   'treasuryTransactions',
+  'archiveBatches',
 ];
 
 async function exportDatabase() {
